@@ -19,6 +19,7 @@
     <a class="look" href="{{ url_for('LookAround') }}">Just look around?</a>
     <a class="design-link" href="{{ url_for('Tutorial') }}">How to use Meetinghouse</a>
     <a class="design-link" href="{{ url_for('Design') }}">How Meetinghouse works</a>
+    <span class="design-sublinks"><a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a> · <a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a> · <a href="{{ url_for('Words') }}">Words</a></span>
     {% if sandbox and sandbox_members %}
     <div class="card" style="margin-top:2rem;">
       <h2>Try it as a pretend Member</h2>

@@ -16,13 +16,16 @@
       <a href="{{ url_for('Dashboard') }}" class="{{ 'active' if ep == 'Dashboard' }}">Dashboard</a>
       {% endif %}
       <div class="menu">
-        <button type="button" class="menu-name {{ 'active' if ep in ('LookAround', 'Tutorial', 'Design', 'AboutTheArt') }}" aria-expanded="false">About</button>
+        <button type="button" class="menu-name {{ 'active' if ep in ('LookAround', 'Tutorial', 'Design', 'AboutTheArt', 'Words', 'RankedChoicePage', 'DistributePointsPage') }}" aria-expanded="false">About</button>
         <div class="submenu">
           {% if not current_participant %}
           <a href="{{ url_for('LookAround') }}" class="{{ 'active' if ep == 'LookAround' }}">Look around</a>
           {% endif %}
           <a href="{{ url_for('Tutorial') }}" class="{{ 'active' if ep == 'Tutorial' }}">How to use Meetinghouse</a>
           <a href="{{ url_for('Design') }}" class="{{ 'active' if ep == 'Design' }}">How Meetinghouse works</a>
+          <a href="{{ url_for('RankedChoicePage') }}" class="sub {{ 'active' if ep == 'RankedChoicePage' }}">Ranked Choice</a>
+          <a href="{{ url_for('DistributePointsPage') }}" class="sub {{ 'active' if ep == 'DistributePointsPage' }}">Distribute the Points</a>
+          <a href="{{ url_for('Words') }}" class="{{ 'active' if ep == 'Words' }}">Words</a>
         </div>
       </div>
       <div class="menu">

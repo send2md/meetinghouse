@@ -163,12 +163,49 @@ def Seed(db_path, upload_dir, now=None):
     Vote(rules, "ruth", no, "Keep 66.7%. Discussion should do the work, not a lower bar.", Ago(5))
     Vote(rules, "marcus", yes, "64% is still a clear majority.", Ago(4))
 
+    # 6. Open, answered by Ranked Choice: where to hold the summer picnic.
+    picnic = house.CreateTopic(
+        people["ruth"], Subsection.FORUM, "Where to hold the summer picnic", Ago(8),
+        description="Last year it rained at the lake. Where shall we gather this year?",
+        poll_question="Where shall we hold the summer picnic?",
+        vote_kind="ranked", choices=["Riverside Park", "The Meetinghouse lawn", "Miller's Farm", "The lake"], seats=1,
+    )
+    Comment(picnic, "samuel", "The lawn has the kitchen right there, if it rains.", Ago(7))
+    for who, ranking, reason, days in (
+        ("ruth", ["Miller's Farm", "Riverside Park"], "Room for the children to run.", 7),
+        ("samuel", ["The Meetinghouse lawn", "Riverside Park"], "Shelter if it rains.", 7),
+        ("grace", ["Riverside Park", "The Meetinghouse lawn", "Miller's Farm"], "Shade, and close to town.", 6),
+        ("elijah", ["Riverside Park", "Miller's Farm"], "I can walk there.", 5),
+    ):
+        house.CastBallot(picnic.id, people[who], reason, Ago(days), ranking=ranking)
+
+    # 7. Open, answered by Distribute the Points: this year's donations.
+    budget = house.CreateTopic(
+        people["grace"], Subsection.FORUM, "Spending this year's donations", Ago(6),
+        description="We have some donations to spend. What matters most to you?",
+        poll_question="How shall we divide this year's donations?",
+        vote_kind="points", choices=["Food bank", "Trees for Main Street", "A ramp at the library", "Saving for next year"], points=10,
+    )
+    for who, given, reason, days in (
+        ("grace", {"Food bank": 5, "A ramp at the library": 5}, "Food and access come first.", 5),
+        ("thomas", {"Trees for Main Street": 6, "Saving for next year": 4}, "Shade for everyone, and something put by.", 4),
+        ("hannah", {"Food bank": 3, "Trees for Main Street": 3, "A ramp at the library": 4}, "A little for each.", 3),
+    ):
+        house.CastBallot(budget.id, people[who], reason, Ago(days), points=given)
+
+    # 8. A Rules Discussion, with no Question yet.
+    talk = house.CreateTopic(
+        people["marcus"], Subsection.RULES, "Is the Jury's bar too low?", Ago(3),
+        description="20% Approval lets a few Members dismiss someone. That's on purpose, but does it feel right to you?",
+    )
+    Comment(talk, "dorothy", "It's low so that a bully can't hide behind a quiet majority. The Threshold still needs half of us to Vote.", Ago(2))
+
     for topic in house.topics.values():
         persistence.SaveTopic(conn, topic)
     for entry in sorted(joins + house.event_log, key=lambda e: e["at"]):
         persistence.LogEvent(conn, entry)
 
-    # 6. A Steward Vote, rating the volunteers (normally the first one opens a
+    # 9. A Steward Vote, rating the volunteers (normally the first one opens a
     # year after Meetinghouse opens; the sandbox starts one early to try).
     stewards.InitSchema(conn)
     election = stewards.OpenElection(conn, Ago(30), seats=1, terms=[365])

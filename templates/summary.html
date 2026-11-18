@@ -13,12 +13,12 @@
 <div class="card notice">
   <h3>{{ participant_name(d.participant_id) }} was dismissed today</h3>
   <p><a href="{{ url_for('TopicDetail', topic_id=d.topic_id) }}">Read the Jury Conversation</a>.
-    {% if d.effects %}Their Votes and Contactor status came off these open Conversations, whose Seasoning Time restarted:{% else %}They weren't taking part in any open Conversation.{% endif %}</p>
+    {% if d.effects %}Their Comments, Votes and Contacter status came off these open Conversations, whose Seasoning Time restarted:{% else %}They weren't taking part in any open Conversation.{% endif %}</p>
   {% if d.effects %}
   <ul>
     {% for e in d.effects %}
       <li><a href="{{ url_for('TopicDetail', topic_id=e.topic_id) }}">{{ e.title }}</a> <span class="muted">({{ e.subsection }} Committee)</span>
-        — Yes {{ e.votes.Yes }}{% if e.subsection == "Forum" %} · Abstain {{ e.votes.Abstain }}{% endif %} · No {{ e.votes.No }} · Dismissed {{ e.dismissed }}</li>
+        — {% if e.withdrawn %}withdrawn: they had started it and nobody else had taken part{% else %}Yes {{ e.votes.Yes }}{% if e.subsection == "Forum" %} · Abstain {{ e.votes.Abstain }}{% endif %} · No {{ e.votes.No }} · Dismissed {{ e.dismissed }}{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -40,7 +40,7 @@
     <p>
       <a href="{{ url_for('TopicDetail', topic_id=item.topic_id) }}">{{ item.title }}</a>
       <span class="muted">({{ item.subsection }} Committee, {{ item.age|humanage }} old)</span>
-      {% if item.has_question %}— Yes {{ item.votes.Yes }}{% if item.subsection == "Forum" %} · Abstain {{ item.votes.Abstain }}{% endif %} · No {{ item.votes.No }}{% if item.dismissed %} · Dismissed {{ item.dismissed }}{% endif %}{% else %}— <span class="muted">no Question yet</span>{% endif %}
+      {% if item.ballot %}— {{ item.ballot }}: {{ item.ballots }} ballot{{ 's' if item.ballots != 1 }}{% elif item.has_question %}— Yes {{ item.votes.Yes }}{% if item.subsection == "Forum" %} · Abstain {{ item.votes.Abstain }}{% endif %} · No {{ item.votes.No }}{% if item.dismissed %} · Dismissed {{ item.dismissed }}{% endif %}{% else %}— <span class="muted">no Question yet</span>{% endif %}
     </p>
   {% endfor %}
 </div>

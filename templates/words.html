@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Words — Meetinghouse{% endblock %}
+{% block content %}
+<h1>Words</h1>
+<p>These words have exact meanings in the Meetinghouse and are always capitalized.</p>
+<div class="card">
+<table class="words">
+  <tr><th>Word</th><th>Meaning</th></tr>
+  <tr id="approval"><td><strong>Approval</strong></td><td>Votes in favor ÷ all Votes, in a Yes-Abstain-No Vote. In the Forum Committee, Abstain counts in favor. In a Forum <a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a> Vote, the winners' share of the ballots must reach the Forum's Approval.</td></tr>
+  <tr id="comment"><td><strong>Comment</strong></td><td>What a Member writes in a Conversation.</td></tr>
+  <tr id="committee"><td><strong>Committee</strong></td><td>One of the three bodies that receive Conversations and Questions for deliberation: the Forum Committee, the Rules Committee and the Jury Committee. Every Member is invited to take part in all three.</td></tr>
+  <tr id="contacter"><td><strong>Contacter</strong></td><td>A Member who has Touched a Conversation.</td></tr>
+  <tr id="conversation"><td><strong>Conversation</strong></td><td>A matter brought to the Meeting in one of the three Committees.</td></tr>
+  <tr id="discussion"><td><strong>Discussion</strong></td><td>The Comments in a Conversation, where the Meeting talks a matter through. Discussion comes first; a Question is optional.</td></tr>
+  <tr id="dismissal"><td><strong>Dismissal</strong></td><td>A temporary removal of a Member, decided by the Jury.</td></tr>
+  <tr id="distribute-the-points"><td><strong>Distribute the Points</strong></td><td>A Forum Vote in which each Voter gives out points, as many as the Pollster sets, among the choices. The totals are information; there is no winner. <a href="{{ url_for('DistributePointsPage') }}">How it works</a></td></tr>
+  <tr id="initiator"><td><strong>Initiator</strong></td><td>The Member who started a Conversation.</td></tr>
+  <tr id="member"><td><strong>Member</strong></td><td>A person who has joined: passed the ID check, and confirms once a year that they're still here.</td></tr>
+  <tr id="minimum-life"><td><strong>Minimum Life</strong></td><td>How long a Question stays open, at least, counted from when it was attached: 3 weeks.</td></tr>
+  <tr id="pollster"><td><strong>Pollster</strong></td><td>The Member who attached the Question to a Conversation.</td></tr>
+  <tr id="question"><td><strong>Question</strong></td><td>What the Pollster asks the Meeting to decide in a Conversation. Members answer it by Voting. A Conversation has at most one Question.</td></tr>
+  <tr id="ranked-choice"><td><strong>Ranked Choice</strong></td><td>A Vote in which each Voter rates the choices 1st, 2nd, 3rd and so on. Used to choose Stewards, to split a group, and in the Forum when the Pollster chooses it. <a href="{{ url_for('RankedChoicePage') }}">How it works</a></td></tr>
+  <tr id="seasoning-time"><td><strong>Seasoning Time</strong></td><td>How long a Question must rest without new activity before it closes, so the matter can Season (the Quaker word for letting a concern mature): 3 weeks.</td></tr>
+  <tr id="steward"><td><strong>Steward</strong></td><td>One of the three Members who pay the bills and keep the server running, for a year each.</td></tr>
+  <tr id="threshold"><td><strong>Threshold</strong></td><td>Voters ÷ Contacters: the share of Contacters who Voted.</td></tr>
+  <tr id="title"><td><strong>Title</strong></td><td>The name of a Conversation, shown in lists.</td></tr>
+  <tr id="touch"><td><strong>Touch</strong></td><td>Opening a Conversation to read, Comment or Vote.</td></tr>
+  <tr id="transgressor"><td><strong>Transgressor</strong></td><td>A Member who acts, in any way, against the Rules and/or intent of the Meetinghouse.</td></tr>
+  <tr id="vote"><td><strong>Vote</strong></td><td>A Member's answer to a Question, always with its written reason: Yes or No; in the Forum, Yes-Abstain-No, a Ranked Choice ballot or a Distribute the Points ballot, as the Pollster chooses.</td></tr>
+  <tr id="voter"><td><strong>Voter</strong></td><td>A Contacter whose Vote currently counts.</td></tr>
+</table>
+</div>
+{% endblock %}

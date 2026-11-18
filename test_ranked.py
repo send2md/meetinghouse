@@ -1,4 +1,4 @@
-"""The rate-the-choices count."""
+"""The Ranked Choice count."""
 
 from ranked import Count
 

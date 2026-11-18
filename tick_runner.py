@@ -15,6 +15,7 @@ import os
 import mailer
 import persistence
 import groups
+import sameperson
 import security
 import stewards
 from meetinghouse import Dismissal, PollResult, Subsection
@@ -139,11 +140,15 @@ def AdmitMember(house, conn, participant, now, extra="", spot_of=None):
 def SettleSamePersonChecks(house, conn, closed, now, spot_of=None):
     """Act on same-person Jury Conversations that just closed.
 
-    Yes, and the match is a current Member (even one on a Dismissal): one
-    person trying to hold two accounts, so the newcomer is not let in.
+    Yes (it outnumbers No and "I can't tell" together), and the match is a
+    current Member (even one on a Dismissal): one person trying to hold two
+    accounts, so the newcomer is not let in.
     Yes, and the match is someone who left: they've come back, which is
     allowed, so they're let in and any Dismissal they still owe starts now.
-    No, too few Votes, or mostly "I can't tell": they're let in.
+    No (it outnumbers the other two together), or fewer than 3 Votes: they're let in.
+    Anything else is unclear: after the first round, a second look with what
+    the two people send the Jury; after the second, the newcomer is refused
+    and can try again in a year.
     """
     for topic in closed:
         if not topic.same_as_id:
@@ -154,7 +159,27 @@ def SettleSamePersonChecks(house, conn, closed, now, spot_of=None):
             continue
         review = security.GetFaceReview(conn, newcomer.id)
         similarity = review["similarity"] if review else 0.0
-        same = topic.result is PollResult.PASSED
+        answer = topic.outcome.get("same_person") or ("same" if topic.result is PollResult.PASSED else "different")
+        if answer == "unsure" and topic.round < 2:
+            second = sameperson.StartSecondRound(house, conn, topic, now, SiteAddress(), lambda pid: _EmailOf(conn, pid))
+            security.SetFaceReview(conn, newcomer.id, topic.same_as_id, similarity, "second_look", now, second.id)
+            continue
+        if answer == "unsure":
+            security.SetFaceReview(conn, newcomer.id, topic.same_as_id, similarity, "refused", now, topic.id)
+            persistence.LogEvent(conn, {"kind": "join_refused_unclear", "at": now, "participant_id": newcomer.id, "topic_id": topic.id})
+            again = (now + sameperson.REFUSAL_WAIT).date()
+            address = _EmailOf(conn, newcomer.id)
+            if address:
+                mailer.Send(
+                    address,
+                    "Your Meetinghouse membership",
+                    f"Dear {newcomer.name},\n\nAfter a second look, the Jury Committee still couldn't tell that you are a different "
+                    "person from the Member your face matches, so this account can't become a Member now.\n\n"
+                    f"You can try again from {again:%B} {again.day}, {again.year}, by logging in and starting the ID check again.\n\n"
+                    f"You can read the Conversation at {SiteAddress()}/topic/{topic.id}\n\nMeetinghouse",
+                )
+            continue
+        same = answer == "same"
         if same and match is not None and not match.HasLeft():
             security.SetFaceReview(conn, newcomer.id, match.id, similarity, "kept_out", now, topic.id)
             persistence.LogEvent(conn, {"kind": "join_refused_same_person", "at": now, "participant_id": newcomer.id, "topic_id": topic.id})
@@ -180,6 +205,11 @@ def SettleSamePersonChecks(house, conn, closed, now, spot_of=None):
             security.SetFacePrint(conn, match.id, "")  # nothing is owed under the old account now
         security.SetFaceReview(conn, newcomer.id, topic.same_as_id, similarity, "admitted", now, topic.id)
         AdmitMember(house, conn, newcomer, now, extra="The Jury Committee has finished looking at your photo. ", spot_of=spot_of)
+
+
+def _EmailOf(conn, participant_id):
+    member = security.GetMember(conn, participant_id)
+    return member["email"] if member is not None and member["email"] else ""
 
 
 def KeepFacePrint(house, participant_id):

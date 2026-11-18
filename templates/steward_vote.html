@@ -88,7 +88,7 @@
     <tr><th>Volunteer</th><th>Yes</th><th>No</th><th></th></tr>
     {% for pid, t in tally.items() %}<tr><td>{{ names.get(pid, participant_name(pid)) }}</td><td>{{ t.yes }}</td><td>{{ t.no }}</td><td>{% if t.passes %}<span class="badge passed">passing</span>{% endif %}</td></tr>{% endfor %}
   </table>
-  {% if contactors is not none %}<p class="muted">{{ contactors }} Contactor{{ 's' if contactors != 1 }}.</p>{% endif %}
+  {% if contactors is not none %}<p class="muted">{{ contactors }} Contacter{{ 's' if contactors != 1 }}.</p>{% endif %}
 </div>
 {% endif %}
 

@@ -150,13 +150,10 @@ def test_activity_restarts_quiet_clock():
     assert topic.closed
 
 
-def test_rules_topic_requires_target_subsection_and_poll():
+def test_rules_topic_without_a_change_is_a_discussion():
     house, people = CreateHouseWithParticipants(4)
-    try:
-        house.CreateTopic(people[0].id, Subsection.RULES, "Loosen Forum quiet time", START)
-        assert False, "should require a poll and target subsection"
-    except InvalidTopic:
-        pass
+    topic = house.CreateTopic(people[0].id, Subsection.RULES, "Should Jury Approval be higher?", START)
+    assert not topic.HasPoll() and topic.proposed_change is None
 
 
 def test_passed_rule_change_only_affects_future_topics():
@@ -449,7 +446,7 @@ def test_mark_read_reports_first_visit_only():
     assert house.MarkRead(topic.id, people[1].id, START + Days(1)) is False
 
 
-def test_paused_member_counts_only_where_they_voted():
+def test_paused_member_counts_nowhere_until_they_return():
     house, people = CreateHouseWithParticipants(3)
     topic = house.CreateTopic(people[0].id, Subsection.FORUM, "Paint", START, poll_question="Paint?")
     other = house.CreateTopic(people[0].id, Subsection.FORUM, "Rug", START, poll_question="Rug?")
@@ -458,9 +455,13 @@ def test_paused_member_counts_only_where_they_voted():
     house.MarkRead(other.id, paused.id, START)
     lapsed = START + Days(400)
     assert not paused.IsParticipant(lapsed)
+    assert paused.id not in house.EffectiveReaders(topic, lapsed)
+    assert house.EffectiveVoteCounts(topic, lapsed)[VoteChoice.YES] == 0
+    assert paused.id not in house.EffectiveReaders(other, lapsed)
+    # The yearly selfie brings it all back.
+    paused.SignForm(lapsed.date())
     assert paused.id in house.EffectiveReaders(topic, lapsed)
     assert house.EffectiveVoteCounts(topic, lapsed)[VoteChoice.YES] == 1
-    assert paused.id not in house.EffectiveReaders(other, lapsed)
 
 
 def test_daily_summary_announces_dismissal_effects():

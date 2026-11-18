@@ -94,7 +94,7 @@ def _VoteAll(test_client, topic, devices, choices):
 
 
 def _Close(app_module, topic):
-    later = topic.last_activity_at + dt.timedelta(weeks=4)
+    later = max(topic.last_activity_at, topic.created_at) + dt.timedelta(weeks=4)
     with app_module.LOCK:
         tick_runner.RunTick(app_module.house, app_module.conn, later)
 
@@ -111,9 +111,55 @@ def test_still_matching_goes_to_the_jury_and_yes_keeps_them_out(client):
     assert app_module.security.GetFaceReview(app_module.conn, bob)["stage"] == "kept_out"
 
 
-def test_mostly_cant_tell_lets_them_in(client):
+def test_no_clear_answer_gets_a_second_look_with_their_photos_and_words(client, monkeypatch):
     test_client, app_module, alice, bob, topic, devices = _ToJury(client)
+    house = app_module.house
     _VoteAll(test_client, topic, devices, ["Abstain", "Abstain", "Yes"])
+    sent = []
+    monkeypatch.setattr(app_module.tick_runner.mailer, "Send", lambda to, subject, body: sent.append((to, subject, body)))
+    _Close(app_module, topic)
+    assert not app_module.security.IsActivated(app_module.conn, bob)
+    assert topic.outcome["same_person"] == "unsure"
+    second = next(t for t in house.topics.values() if t.same_as_id and t.round == 2)
+    assert second.previous_round_id == topic.id and not second.closed
+    assert app_module.security.GetFaceReview(app_module.conn, bob)["stage"] == "second_look"
+    # Bob and Alice each get a private link; what they send shows on the Conversation.
+    links = {}
+    for to, subject, body in sent:
+        token = body.split("/same-person/")[1].split()[0]
+        links[app_module.sameperson.GetLink(app_module.conn, token)["role"]] = token
+    assert set(links) == {"newcomer", "match"}
+    test_client.get("/logout")
+    page = _Text(test_client.get(f"/same-person/{links['newcomer']}"))
+    assert "twin" in page
+    import io
+    test_client.post(
+        f"/same-person/{links['newcomer']}",
+        data={"text": "Alice is my twin sister.", "photo": (io.BytesIO(b"fake-png"), "us.png")},
+        content_type="multipart/form-data",
+    )
+    test_client.post(f"/same-person/{links['match']}", data={"text": "Yes, Bob is my twin."})
+    page = _Text(test_client.get(f"/topic/{second.id}"))
+    assert "Alice is my twin sister." in page and "Yes, Bob is my twin." in page
+    assert test_client.get(f"/evidence/{second.id}/1").data == b"fake-png"
+    assert test_client.get("/same-person/not-a-real-token").status_code == 404
+    # Still no clear answer after the second look: refused, and can try again in a year.
+    _VoteAll(test_client, second, devices, ["Yes", "No", "Abstain"])
+    _Close(app_module, second)
+    assert not app_module.security.IsActivated(app_module.conn, bob)
+    assert app_module.security.GetFaceReview(app_module.conn, bob)["stage"] == "refused"
+
+
+def test_too_few_votes_lets_them_in(client):
+    test_client, app_module, alice, bob, topic, devices = _ToJury(client)
+    _VoteAll(test_client, topic, devices, ["Yes", "Yes"])
+    _Close(app_module, topic)
+    assert app_module.security.IsActivated(app_module.conn, bob)
+
+
+def test_a_clear_no_lets_them_in(client):
+    test_client, app_module, alice, bob, topic, devices = _ToJury(client)
+    _VoteAll(test_client, topic, devices, ["No", "No", "Abstain"])
     _Close(app_module, topic)
     assert app_module.security.IsActivated(app_module.conn, bob)
 

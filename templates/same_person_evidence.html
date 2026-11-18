@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}For the Jury — Meetinghouse{% endblock %}
+{% block content %}
+<h1>For the Jury Committee</h1>
+<div class="card">
+  <p>Dear {{ person.name if person else 'friend' }},</p>
+  {% if role == 'newcomer' %}
+  <p>The Jury couldn't tell whether you are the same person as a Member whose face closely matches yours, so they are taking a second look.
+    You can help: send a photo of you and your twin or look-alike together, or an old photo with both of you in it, and tell them why you are a different person.</p>
+  {% else %}
+  <p>Someone joining Meetinghouse looks a lot like you, and the Jury couldn't tell whether you are the same person.
+    To help them compare, please send a new photo of yourself, and any comments about the match: do you know this person? Are you twins?</p>
+  {% endif %}
+  <p>Everything you send appears on <a href="{{ url_for('TopicDetail', topic_id=topic.id) }}">the Jury Conversation</a>, which everyone can read.
+    Each time something new comes in, the Jury has 2 more weeks to look.</p>
+</div>
+
+{% if topic.closed %}
+<div class="card notice"><p>This Jury Conversation has closed, so nothing more can be added.</p></div>
+{% else %}
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    <label>A photo (optional)</label>
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/heic,image/webp">
+    <label>What you'd like the Jury to know</label>
+    <textarea name="text" rows="6"></textarea>
+    <p><input type="submit" value="Send it to the Jury"></p>
+  </form>
+</div>
+{% endif %}
+
+{% if mine %}
+<div class="card">
+  <h3>What you've sent</h3>
+  {% for e in mine %}<p class="muted">{{ e.at|fmt }}{% if e.photo_path %} · with a photo{% endif %}</p>{% if e.text %}<p class="prewrap">{{ e.text }}</p>{% endif %}{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

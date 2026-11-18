@@ -1,0 +1,14 @@
+<fieldset class="card ballot-kind">
+  <legend>How is the Question answered?</legend>
+  <label><input type="radio" name="vote_kind" value="yes_no" {% if form.get('vote_kind', 'yes_no') == 'yes_no' %}checked{% endif %}> <strong>Yes, Abstain or No</strong></label>
+  <label><input type="radio" name="vote_kind" value="ranked" {% if form.get('vote_kind') == 'ranked' %}checked{% endif %}> <strong>Ranked Choice</strong>: each Voter rates the choices 1st, 2nd, 3rd and so on.
+    <a href="{{ url_for('RankedChoicePage') }}">How it works</a></label>
+  <label><input type="radio" name="vote_kind" value="points" {% if form.get('vote_kind') == 'points' %}checked{% endif %}> <strong>Distribute the Points</strong>: each Voter gives out points among the choices; there is no winner.
+    <a href="{{ url_for('DistributePointsPage') }}">How it works</a></label>
+  <label>For Ranked Choice or Distribute the Points: the choices, one on each line</label>
+  <textarea name="choices" rows="4">{{ form.get('choices', '') }}</textarea>
+  <label>Ranked Choice: how many choices will win?</label>
+  <input type="number" name="seats" min="1" value="{{ form.get('seats', '1') }}">
+  <label>Distribute the Points: how many points does each Voter have to give?</label>
+  <input type="number" name="points" min="1" value="{{ form.get('points', '') }}">
+</fieldset>

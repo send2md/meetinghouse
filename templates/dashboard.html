@@ -47,10 +47,10 @@
     <h2>{{ subsection.value }} Committee {% if not guest %}<a class="button secondary" style="float:right" href="{{ url_for('NewTopic', name=subsection.value|lower) }}">New Conversation</a>{% endif %}</h2>
     {% if items %}
       <table>
-        <tr><th>Conversation</th><th>Age</th><th>Contactors</th><th>Yes</th>{% if subsection.value == "Forum" %}<th>Abstain</th>{% endif %}<th>No</th></tr>
+        <tr><th>Conversation</th><th>Age</th><th>Contacters</th><th>Yes</th>{% if subsection.value == "Forum" %}<th>Abstain</th>{% endif %}<th>No</th></tr>
         {% for item in items %}
         <tr>
-          <td><a href="{{ url_for('TopicDetail', topic_id=item.topic.id) }}">{{ item.topic.title }}</a></td>
+          <td><a href="{{ url_for('TopicDetail', topic_id=item.topic.id) }}">{{ item.topic.title }}</a> {% if item.topic.IsBallot() %}<span class="muted">({{ 'Ranked Choice' if item.topic.vote_kind == 'ranked' else 'Distribute the Points' }}: see the Conversation)</span>{% endif %}</td>
           <td>{{ item.age|humanage }}</td>
           <td>{{ item.contactors }}</td>
           <td>{{ item.counts[VoteChoice.YES] if item.counts else '—' }}</td>

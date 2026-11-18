@@ -2,9 +2,9 @@
 {% block title %}ID check — Meetinghouse{% endblock %}
 {% block content %}
 <div class="card" style="max-width:520px;margin:2rem auto;">
-  {% if row['status'] == 'approved' and not activated and review and review['stage'] in ('retake', 'jury', 'kept_out') %}
-    <h1>{% if review['stage'] == 'retake' %}One more selfie, please{% elif review['stage'] == 'jury' %}Your check passed; one more step{% else %}Already a Member{% endif %}</h1>
-    <p>{% if review['stage'] == 'retake' %}Your ID check passed, but your photo looks a lot like another Member's. Please take a new selfie.{% elif review['stage'] == 'jury' %}Your new selfie still closely matches another Member's face, so the Jury Committee will decide whether you're the same person. You can read everything meanwhile.{% else %}The Jury Committee decided you are already a Member under another account.{% endif %}</p>
+  {% if row['status'] == 'approved' and not activated and review and review['stage'] in ('retake', 'jury', 'kept_out', 'second_look', 'refused') %}
+    <h1>{% if review['stage'] == 'retake' %}One more selfie, please{% elif review['stage'] in ('jury', 'second_look') %}Your check passed; one more step{% elif review['stage'] == 'refused' %}Not this time{% else %}Already a Member{% endif %}</h1>
+    <p>{% if review['stage'] == 'retake' %}Your ID check passed, but your photo looks a lot like another Member's. Please take a new selfie.{% elif review['stage'] in ('jury', 'second_look') %}Your new selfie still closely matches another Member's face, so the Jury Committee will decide whether you're the same person. You can read everything meanwhile.{% elif review['stage'] == 'refused' %}The Jury Committee couldn't tell that you are a different person from the Member your face matches. You can try again a year after their decision.{% else %}The Jury Committee decided you are already a Member under another account.{% endif %}</p>
     <p><a class="button" href="{{ url_for('Join') }}">Continue</a></p>
   {% elif row['status'] == 'approved' %}
     <h1>You're in</h1>

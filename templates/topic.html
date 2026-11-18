@@ -3,13 +3,24 @@
 {% block content %}
 {% macro cl(choice) %}{% if topic.same_as_id and choice.value == 'Abstain' %}I can't tell{% else %}{{ choice.value }}{% endif %}{% endmacro %}
 <h1>{{ topic.title }}
-  {% if topic.closed %}
+  {% if topic.withdrawn %}
+    <span class="badge revoked">WITHDRAWN</span>
+  {% elif topic.closed %}
     <span class="badge {{ topic.result.value|lower }}">{{ topic.result.value }}</span>
   {% else %}
     <span class="badge open">OPEN</span>
   {% endif %}
 </h1>
-<p class="muted">{{ topic.subsection.value }} Committee · started {{ topic.created_at|fmt }} · Initiator: {{ participant_name(topic.author_id) }}{% if topic.pollster_id %} · Pollster: {{ participant_name(topic.pollster_id) }}{% endif %} · {{ contactors|length }} Contactor{{ 's' if contactors|length != 1 }}{% if counts %} · {{ counts.values()|sum }} Voter{{ 's' if counts.values()|sum != 1 }}{% endif %}</p>
+<p class="muted">{{ topic.subsection.value }} Committee · started {{ topic.created_at|fmt }} · Initiator: {{ participant_name(topic.author_id) }}{% if topic.pollster_id %} · Pollster: {{ participant_name(topic.pollster_id) }}{% endif %} · {{ contactors|length }} Contacter{{ 's' if contactors|length != 1 }}{% if topic.HasPoll() %} · {{ voters }} Voter{{ 's' if voters != 1 }}{% endif %}</p>
+
+{% if topic.withdrawn %}
+<div class="card notice"><p>Withdrawn: its Initiator, {{ participant_name(topic.author_id) }}, was Dismissed by the Jury before anyone else had taken part.</p></div>
+{% elif initiator_away and not topic.closed %}
+<div class="card notice"><p>Initiated by {{ participant_name(topic.author_id) }}, who has been Dismissed.</p></div>
+{% endif %}
+{% if pollster_away and topic.HasPoll() and not topic.closed and not topic.same_as_id %}
+<div class="card notice"><p>{{ participant_name(topic.pollster_id) }} is the Pollster but is Dismissed. Since people have Voted, we'll keep the Question open.</p></div>
+{% endif %}
 
 {% if topic.group != 'A' %}
 <p class="muted">This Conversation is for <strong>Group {{ topic.group }}</strong>: only its Members can take part. <a href="{{ url_for('GroupsPage') }}">About groups</a></p>
@@ -20,7 +31,7 @@
 {% endif %}
 {% if can_flag or can_move or topic.group_flags %}
 <div class="card">
-  {% if topic.group_flags %}<p class="muted">{{ topic.group_flags|length }} Contactor{{ 's have' if topic.group_flags|length != 1 else ' has' }} flagged this Conversation as being in the wrong group.</p>{% endif %}
+  {% if topic.group_flags %}<p class="muted">{{ topic.group_flags|length }} Contacter{{ 's have' if topic.group_flags|length != 1 else ' has' }} flagged this Conversation as being in the wrong group.</p>{% endif %}
   {% if can_flag %}
   <form method="post" action="{{ url_for('FlagGroup', topic_id=topic.id) }}" class="inline"><input type="submit" class="secondary" value="Flag: this is in the wrong group"></form>
   {% endif %}
@@ -35,20 +46,51 @@
 {% endif %}
 {% if topic.same_as_id %}
 <div class="card same-person">
-  {% for pid, label in [(topic.target_participant_id, "Joining"), (topic.same_as_id, "Member" if not house_participant(topic.same_as_id).HasLeft() else "Left Meetinghouse")] %}
+  {% if first_selfie %}
+  <figure>
+    <img src="{{ url_for('FirstSelfie', participant_id=topic.target_participant_id) }}" alt="First selfie of {{ participant_name(topic.target_participant_id) }}">
+    <figcaption><strong>{{ participant_name(topic.target_participant_id) }}</strong><br><span class="muted">Joining: first selfie</span></figcaption>
+  </figure>
+  {% endif %}
+  <figure>
+    <img src="{{ url_for('MemberPhoto', participant_id=topic.target_participant_id) }}" alt="Photo of {{ participant_name(topic.target_participant_id) }}">
+    <figcaption><strong>{{ participant_name(topic.target_participant_id) }}</strong><br><span class="muted">Joining{% if first_selfie %}: new selfie{% endif %}</span></figcaption>
+  </figure>
+  {% for pid in [topic.same_as_id] + topic.also_same_as %}
   <figure>
     <img src="{{ url_for('MemberPhoto', participant_id=pid) }}" alt="Photo of {{ participant_name(pid) }}">
-    <figcaption><strong>{{ participant_name(pid) }}</strong><br><span class="muted">{{ label }}</span></figcaption>
+    <figcaption><strong>{{ participant_name(pid) }}</strong><br><span class="muted">{{ "Member" if not house_participant(pid).HasLeft() else "Left Meetinghouse" }}</span></figcaption>
   </figure>
   {% endfor %}
   {% if topic.description %}<p>{{ topic.description }}</p>{% endif %}
+  {% if previous_round %}<p class="muted"><a href="{{ url_for('TopicDetail', topic_id=previous_round.id) }}">The first round</a></p>{% endif %}
 </div>
+{% if topic.round > 1 %}
+<div class="card">
+  <h3>What the two people sent the Jury</h3>
+  {% if not topic.evidence %}<p class="muted">Nothing yet. Both have been emailed a private link to send a photo and some words.</p>{% endif %}
+  {% for e in topic.evidence %}
+    <div class="comment">
+      <div class="meta">{{ participant_name(e.participant_id) }} · {{ "joining" if e.role == "newcomer" else "the Member whose face matches" }} · {{ e.at|fmt }}</div>
+      {% if e.photo_path %}<p><img class="evidence" src="{{ url_for('EvidencePhoto', topic_id=topic.id, number=loop.index) }}" alt="Photo sent by {{ participant_name(e.participant_id) }}"></p>{% endif %}
+      {% if e.text %}<div class="prewrap">{{ e.text }}</div>{% endif %}
+    </div>
+  {% endfor %}
+</div>
+{% endif %}
 {% endif %}
 
 {% if topic.HasPoll() %}
 <div class="card question">
   <p class="muted">The Question{% if topic.question_attached_at %}, attached {{ topic.question_attached_at|day }}{% endif %}</p>
   <h2>{{ topic.poll_question }}</h2>
+  {% if topic.vote_kind == 'ranked' %}
+  <p>Answered by <a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a>: {{ topic.seats }} of these {{ topic.choices|length }} choices will win.
+    {% if topic.subsection.value == "Forum" %}The winners need {{ topic.rules.approval_fraction|pct }} of all the ballots, the Forum's Approval.{% endif %}</p>
+  {% elif topic.vote_kind == 'points' %}
+  <p>Answered by <a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a>: each Voter gives up to {{ topic.points }} points among these choices. There is no winner; the totals are the answer.</p>
+  {% endif %}
+  {% if topic.IsBallot() %}<ul>{% for c in topic.choices %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% elif ask_question %}
 <div class="card notice">
@@ -57,7 +99,13 @@
     <p class="muted">There's no Question yet, so this Conversation is for Discussion only. If you attach one, you become its
       Pollster, everyone can Vote on it, and the Conversation stays open at least {{ topic.rules.min_life.days // 7 }} weeks from then.
       A Conversation can have only one Question.</p>
-    <input type="text" name="question" required placeholder="For example: Shall we buy 40 chairs for the hall?">
+    {% if topic.subsection.value == "Rules" %}
+      <p class="muted">A Rules Question changes one setting or approves one software change: "Adopt this change?"</p>
+      {% with allow_discussion=False, default_kind='setting' %}{% include "_rules_question.html" %}{% endwith %}
+    {% else %}
+      <input type="text" name="question" required placeholder="For example: Shall we buy 40 chairs for the hall?">
+      {% include "_ballot_kind.html" %}
+    {% endif %}
     <p><input type="submit" value="Attach this Question"></p>
   </form>
 </div>
@@ -67,8 +115,8 @@
 
 {% if ask_to_vote %}
 <div class="card notice">
-  <p><strong>Would you like to Vote?</strong> You've opened this Conversation, so you're one of its Contactors.
-    If you don't Vote, it's harder for the Question to pass.{% if topic.same_as_id %} If you can't tell from the photos, Vote “I can't tell”: it counts toward the Threshold, not toward Approval.{% endif %} <a href="#votes">Go to the Vote</a></p>
+  <p><strong>Would you like to Vote?</strong> You've opened this Conversation, so you're one of its Contacters.
+    If you don't Vote, it's harder for the Question to pass.{% if topic.same_as_id %} If you can't tell from the photos, Vote “I can't tell”: it is counted on its own.{% endif %} <a href="#votes">Go to the Vote</a></p>
 </div>
 {% endif %}
 
@@ -84,17 +132,22 @@
 </div>
 {% endif %}
 
-{% if topic.description %}<div class="card prewrap">{{ topic.description }}</div>{% endif %}
+{% if topic.description and not topic.same_as_id %}
+  {% if topic.description_removed_by %}<div class="card muted">The opening words came off when {{ participant_name(topic.author_id) }} was <a href="{{ url_for('TopicDetail', topic_id=topic.description_removed_by) }}">Dismissed</a>.</div>
+  {% else %}<div class="card prewrap">{{ topic.description }}</div>{% endif %}
+{% endif %}
 
 {% if topic.subsection.value == "Jury" and topic.closed and topic.result.value == "PASSED" %}
 <div class="card notice">
   <h3>{{ participant_name(topic.target_participant_id) }} was dismissed on {{ topic.closed_at|day }}</h3>
   {% if topic.dismissal_effects %}
-    <p>Their Votes and Contactor status were taken off these open Conversations, and each one's Seasoning Time restarted:</p>
+    <p>Their Comments, Votes and Contacter status were taken off these open Conversations, and each one's Seasoning Time restarted:</p>
     <ul>
     {% for e in topic.dismissal_effects %}
       <li><a href="{{ url_for('TopicDetail', topic_id=e.topic_id) }}">{{ e.title }}</a>
-        <span class="muted">({{ e.subsection }} Committee)</span> — Yes {{ e.votes.Yes }}{% if e.subsection == "Forum" %} · Abstain {{ e.votes.Abstain }}{% endif %} · No {{ e.votes.No }} · Dismissed {{ e.dismissed }}</li>
+        <span class="muted">({{ e.subsection }} Committee)</span> —
+        {% if e.withdrawn %}withdrawn: they had started it and nobody else had taken part
+        {% else %}Yes {{ e.votes.Yes }}{% if e.subsection == "Forum" %} · Abstain {{ e.votes.Abstain }}{% endif %} · No {{ e.votes.No }} · Dismissed {{ e.dismissed }}{% endif %}</li>
     {% endfor %}
     </ul>
   {% else %}
@@ -112,7 +165,9 @@
       <div class="comment">
         <div class="meta">
           {{ participant_name(c.participant_id) }} · Voted
-          <span class="badge {{ c.choice.value|lower }}">{{ cl(c.choice) }}</span>
+          {% if c.ranking %}<span class="badge abstain">{% for x in c.ranking %}{{ loop.index }}. {{ x }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+          {% elif c.points %}<span class="badge abstain">{% for x, n in c.points.items() %}{{ x }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+          {% else %}<span class="badge {{ c.choice.value|lower }}">{{ cl(c.choice) }}</span>{% endif %}
           {{ c.timestamp|fmt }}
           {% if c.revoked %}<span class="badge revoked">withdrawn</span>{% endif %}
           {% if c.removed_by %}<span class="badge dismissed">removed: dismissed</span>{% endif %}
@@ -144,31 +199,75 @@
 {% if topic.HasPoll() %}
 <div class="card" id="votes">
   <h3>Votes</h3>
+  {% if topic.vote_kind == 'ranked' %}
+    {% set st = standing if not topic.closed else topic.outcome %}
+    <p>{{ st.ballots }} ballot{{ 's' if st.ballots != 1 }}.
+    {% if st.winners %}{{ 'Winning now' if not topic.closed else 'Won' }}: <strong>{{ st.winners|join(', ') }}</strong>,
+      with {{ st.share|pct }} of the ballots{% if topic.subsection.value == "Forum" %} ({{ topic.rules.approval_fraction|pct }} needed){% endif %}.{% endif %}</p>
+    {% if st.first %}<table class="tally"><tr><th>Choice</th><th>Rated 1st</th><th>Ballots counting for it at the end</th></tr>
+      {% for c, n in st.first|dictsort(by='value', reverse=True) %}<tr><td>{{ c }}</td><td>{{ n }}</td><td>{{ st.final.get(c, '—') }}</td></tr>{% endfor %}</table>{% endif %}
+  {% elif topic.vote_kind == 'points' %}
+    {% set st = standing if not topic.closed else topic.outcome %}
+    <p>{{ st.ballots }} ballot{{ 's' if st.ballots != 1 }}, {{ st.given }} points given.</p>
+    <table class="tally"><tr><th>Choice</th><th>Points</th></tr>
+      {% for c, n in st.totals|dictsort(by='value', reverse=True) %}<tr><td>{{ c }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+  {% elif topic.same_as_id %}
+  <p class="counts">
+    <span class="badge yes">Yes {{ same_counts.yes }}</span>
+    <span class="badge no">No {{ same_counts.no }}</span>
+    <span class="badge abstain">I can't tell {{ same_counts.cant_tell }}</span>
+  </p>
+  <p class="muted">Yes wins if it outnumbers No and “I can't tell” together, and No wins the same way. With fewer than 3 Votes the newcomer is let in.
+    Otherwise {% if topic.round < 2 %}there is a second look, with a photo and words from each of them{% else %}the newcomer is refused, and can try again in a year{% endif %}.
+    It closes once 2 weeks pass with no new Vote.</p>
+  {% if topic.closed and topic.outcome.same_person %}<p><strong>{% if topic.outcome.same_person == 'same' %}The same person.{% elif topic.outcome.same_person == 'different' %}Different people: the newcomer was let in.{% else %}No clear answer.{% endif %}</strong></p>{% endif %}
+  {% else %}
   <p class="counts">
     <span class="badge yes">Yes {{ counts[VoteChoice.YES] }}</span>
-    {% if topic.subsection.value == "Forum" or topic.same_as_id %}<span class="badge abstain">{{ cl(VoteChoice.ABSTAIN) }} {{ counts[VoteChoice.ABSTAIN] }}</span>{% endif %}
+    {% if topic.subsection.value == "Forum" %}<span class="badge abstain">Abstain {{ counts[VoteChoice.ABSTAIN] }}</span>{% endif %}
     <span class="badge no">No {{ counts[VoteChoice.NO] }}</span>
     {% if dismissed_count %}<span class="badge dismissed">Dismissed {{ dismissed_count }}</span>{% endif %}
   </p>
-  {% if not topic.closed and contactors|length > counts.values()|sum %}
-  <p class="muted">{{ contactors|length - counts.values()|sum }} Contactor{{ 's have' if contactors|length - counts.values()|sum != 1 else ' has' }} opened this Conversation without Voting.</p>
+  {% endif %}
+  {% if not topic.closed and contactors|length > voters %}
+  <p class="muted">{{ contactors|length - voters }} Contacter{{ 's have' if contactors|length - voters != 1 else ' has' }} opened this Conversation without Voting.</p>
   {% endif %}
 
   {% for note in topic.dismissal_notes %}
     <p class="muted">
-      {% if note.removed_choice %}{{ participant_name(note.participant_id) }}'s {{ note.removed_choice.value }} vote removed{% else %}{{ participant_name(note.participant_id) }} removed from Contactors{% endif %}:
+      {% if note.removed_choice %}{{ participant_name(note.participant_id) }}'s {{ note.removed_choice.value }} vote removed{% else %}{{ participant_name(note.participant_id) }} removed from Contacters{% endif %}:
       <a href="{{ url_for('TopicDetail', topic_id=note.jury_topic_id) }}">dismissed by the Jury on {{ note.at|day }}</a>.
     </p>
   {% endfor %}
 
   {% if can_act %}
     <form method="post" action="{{ url_for('CastVote', topic_id=topic.id) }}">
+      {% if topic.vote_kind == 'ranked' %}
+      <label>Your ballot{% if my_vote %} (Voting again replaces it){% endif %}</label>
+      <p class="muted">Rate the choices you care about: 1st, 2nd, 3rd and so on. You don't have to rate them all. Everyone sees the choices in a different order.</p>
+      <table class="ballot">
+        {% for c in ballot_order %}{% set i = topic.choices.index(c) %}
+        <tr><td><select name="rank_{{ i }}" aria-label="Your place for {{ c }}"><option value="">—</option>
+          {% for n in range(1, topic.choices|length + 1) %}<option value="{{ n }}" {% if my_vote and my_vote.ranking and c in my_vote.ranking and my_vote.ranking.index(c) + 1 == n %}selected{% endif %}>{{ n }}{{ 'st' if n == 1 else 'nd' if n == 2 else 'rd' if n == 3 else 'th' }}</option>{% endfor %}
+        </select></td><td>{{ c }}</td></tr>
+        {% endfor %}
+      </table>
+      {% elif topic.vote_kind == 'points' %}
+      <label>Your ballot{% if my_vote %} (Voting again replaces it){% endif %}</label>
+      <p class="muted">You have {{ topic.points }} points to give among these choices, however you like: all to one, or spread out. The boxes start empty.</p>
+      <table class="ballot">
+        {% for c in ballot_order %}{% set i = topic.choices.index(c) %}
+        <tr><td><input type="number" name="points_{{ i }}" min="0" max="{{ topic.points }}" aria-label="Your points for {{ c }}" value="{{ my_vote.points.get(c, '') if my_vote and my_vote.points else '' }}"></td><td>{{ c }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
       <label>Your Vote{% if my_vote %} (currently {{ cl(my_vote.choice) }} — Voting again replaces it){% endif %}</label>
       <select name="choice" required>
         {% for choice in topic.AllowedChoices() %}
           <option value="{{ choice.value }}" {% if my_vote and my_vote.choice == choice %}selected{% endif %}>{{ cl(choice) }}</option>
         {% endfor %}
       </select>
+      {% endif %}
       <label>What is your reason?</label>
       <textarea name="comment" required></textarea>
       <p><input type="submit" value="{% if my_vote %}Vote again{% else %}Vote{% endif %}">

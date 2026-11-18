@@ -233,3 +233,12 @@ header.site nav.tabs .submenu a:hover { background: #f3efe8; }
   code, .hash { word-break: break-all; }
   img { max-width: 100%; height: auto; }
 }
+.front .design-sublinks { display: block; margin-top: 0.35rem; margin-left: 1rem; font-size: 0.98rem; }
+.front .design-sublinks a { color: var(--accent); }
+table.tally td + td, table.tally th + th { text-align: right; }
+table.ballot { width: auto; }
+table.ballot td { padding: 0.25rem 0.5rem 0.25rem 0; vertical-align: middle; }
+table.ballot input[type=number] { width: 6rem; }
+img.evidence { max-width: 100%; max-height: 22rem; border-radius: 8px; }
+.explainer .example { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; }
+.committees-diagram { max-width: 640px; width: 100%; height: auto; display: block; margin: 1rem auto; }

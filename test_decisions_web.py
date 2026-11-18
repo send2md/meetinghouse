@@ -67,7 +67,7 @@ def test_any_contactor_can_attach_the_one_question_later(client):
 
     As(test_client, "janedoe", people["jane"][1])
     page = _Text(test_client.get(f"/topic/{conversation_id}"))
-    assert "Do you want to attach a Question to this Conversation?" in page  # asked of every Contactor
+    assert "Do you want to attach a Question to this Conversation?" in page  # asked of every Contacter
     resp = test_client.post(f"/topic/{conversation_id}/question", data={"question": "Shall we buy 40 chairs?"}, follow_redirects=True)
     page = _Text(resp)
     assert "you are its Pollster" in page and "Shall we buy 40 chairs?" in page
@@ -279,4 +279,5 @@ def test_a_dismissed_member_is_gone_for_the_duration(client, monkeypatch):
     monkeypatch.setattr(app_module, "Now", lambda: later)
     As(test_client, "janedoe", people["jane"][1])
     page = _Text(test_client.get(f"/topic/{forum_id}"))
-    assert "A word from Jane." in page
+    assert "A word from Jane." not in page  # her old Comments and Votes don't come back
+    assert "Jane's reason." not in page

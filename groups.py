@@ -15,7 +15,7 @@ Splitting a group:
    two halves (north/south and east/west, when those differ). Every Member of
    the group can suggest another way. Suggestions stay open until none has
    come in for a Seasoning Time; only each Member's first 5 restart the clock.
-3. Rating: the rate-the-choices Vote (ranked.py), open at least a Minimum Life
+3. Rating: the Ranked Choice Vote (ranked.py), open at least a Minimum Life
    and until no ballot has changed for a Seasoning Time. No Threshold.
 4. The winning way splits the group. Members are placed by the circle they're
    in; anyone who joined since the map was frozen goes to the half whose

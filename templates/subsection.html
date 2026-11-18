@@ -23,9 +23,11 @@
       <tr><th>Conversation</th><th>Status</th><th>Yes</th>{% if subsection.value == "Forum" %}<th>Abstain</th>{% endif %}<th>No</th></tr>
       {% for row in rows %}
       <tr>
-        <td><a href="{{ url_for('TopicDetail', topic_id=row.topic.id) }}">{{ row.topic.title }}</a>{% if not row.topic.HasPoll() %} <span class="muted">(no Question yet)</span>{% endif %}</td>
+        <td><a href="{{ url_for('TopicDetail', topic_id=row.topic.id) }}">{{ row.topic.title }}</a>{% if not row.topic.HasPoll() %} <span class="muted">(no Question yet)</span>{% endif %} {% if row.topic.IsBallot() %}<span class="muted">({{ 'Ranked Choice' if row.topic.vote_kind == 'ranked' else 'Distribute the Points' }}: see the Conversation)</span>{% endif %}</td>
         <td>
-          {% if row.topic.closed %}
+          {% if row.topic.withdrawn %}
+            <span class="badge revoked">WITHDRAWN</span>
+          {% elif row.topic.closed %}
             <span class="badge {{ row.topic.result.value|lower }}">{{ row.topic.result.value }}</span>
           {% else %}
             <span class="badge open">OPEN</span>

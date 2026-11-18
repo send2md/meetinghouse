@@ -1,33 +1,91 @@
 {% extends "base.html" %}
 {% block title %}Archive — Meetinghouse{% endblock %}
 {% block content %}
+{% macro status(topic) %}{% if topic.withdrawn %}<span class="badge revoked">WITHDRAWN</span>{% elif topic.closed %}<span class="badge {{ topic.result.value|lower }}">{{ topic.result.value }}</span>{% else %}<span class="badge open">OPEN</span>{% endif %}{% endmacro %}
 <h1>Archive</h1>
+<p class="muted">Everything the Meeting has done stays on the record. Search it by its words, or use one of the searches below.</p>
+
 <div class="card">
   <form method="get">
-    <label>Search Conversations: Titles, descriptions, Questions, Comments and the reasons given with Votes</label>
-    <input type="text" name="q" value="{{ query }}" autofocus>
+    <label>Search Conversations: Titles, opening words, Questions, Comments and the reasons given with Votes</label>
+    <input type="text" name="q" value="{{ query }}">
     <p><input type="submit" value="Search"></p>
   </form>
 </div>
 {% if query %}
   <div class="card">
-    <h3>{{ results|length }} result(s) for "{{ query }}"</h3>
+    <h3>{{ results|length }} result{{ 's' if results|length != 1 }} for "{{ query }}"</h3>
     <table>
       <tr><th>Conversation</th><th>Committee</th><th>Status</th></tr>
       {% for topic in results %}
-      <tr>
-        <td><a href="{{ url_for('TopicDetail', topic_id=topic.id) }}">{{ topic.title }}</a></td>
-        <td>{{ topic.subsection.value }}</td>
-        <td>
-          {% if topic.closed %}
-            <span class="badge {{ topic.result.value|lower }}">{{ topic.result.value }}</span>
-          {% else %}
-            <span class="badge open">OPEN</span>
-          {% endif %}
-        </td>
-      </tr>
+      <tr><td><a href="{{ url_for('TopicDetail', topic_id=topic.id) }}">{{ topic.title }}</a></td><td>{{ topic.subsection.value }}</td><td>{{ status(topic) }}</td></tr>
       {% endfor %}
     </table>
   </div>
 {% endif %}
+
+<div class="card">
+  <h3>Show all the Members in a group</h3>
+  <form method="get">
+    <select name="group" aria-label="Group">
+      {% for name in groups %}<option value="{{ name }}" {% if name == group %}selected{% endif %}>Group {{ name }}{% if name == 'A' %} (all of Meetinghouse){% endif %}</option>{% endfor %}
+    </select>
+    <input type="submit" value="Show them">
+  </form>
+  {% if group_members is not none %}
+    <p><strong>{{ group_members|length }} Member{{ 's' if group_members|length != 1 }} in Group {{ group }}</strong></p>
+    <p>{% for p in group_members %}<a href="{{ url_for('Archive', member=p.id) }}">{{ p.name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>Show how Members answered a Question</h3>
+  <form method="get">
+    <label>The Conversation</label>
+    <select name="topic">
+      {% for t in with_questions %}<option value="{{ t.id }}" {% if vote_topic and t.id == vote_topic.id %}selected{% endif %}>{{ t.title }} ({{ t.subsection.value }}, {{ t.created_at|day }})</option>{% endfor %}
+    </select>
+    <label>Who answered</label>
+    <select name="answer">
+      <option value="">Any answer</option>
+      <option value="Yes" {% if answer == 'Yes' %}selected{% endif %}>Yes</option>
+      <option value="Abstain" {% if answer == 'Abstain' %}selected{% endif %}>Abstain (or “I can't tell”)</option>
+      <option value="No" {% if answer == 'No' %}selected{% endif %}>No</option>
+    </select>
+    <p><input type="submit" value="Show them"></p>
+  </form>
+  {% if answered is not none %}
+    <p><strong><a href="{{ url_for('TopicDetail', topic_id=vote_topic.id) }}">{{ vote_topic.title }}</a>: {{ answered|length }} Member{{ 's' if answered|length != 1 }}{% if answer %} answered {{ answer }}{% endif %}</strong></p>
+    <table>
+      <tr><th>Member</th><th>Answer</th><th>Their reason</th></tr>
+      {% for r in answered %}<tr><td><a href="{{ url_for('Archive', member=r.participant_id) }}">{{ participant_name(r.participant_id) }}</a></td><td>{{ r.choice.value }}</td><td class="prewrap">{{ r.comment }}</td></tr>{% endfor %}
+    </table>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>Show everything one Member has done</h3>
+  <form method="get">
+    <select name="member" aria-label="Member">
+      {% for p in members %}<option value="{{ p.id }}" {% if person and p.id == person.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select>
+    <input type="submit" value="Show it">
+  </form>
+  {% if record %}
+    {% if record.away %}
+      <p class="muted">{{ person.name }} is Dismissed for now, so their record is hidden until they return.</p>
+    {% else %}
+      <h4>Conversations {{ person.name }} started ({{ record.started|length }})</h4>
+      <ul>{% for t in record.started %}<li><a href="{{ url_for('TopicDetail', topic_id=t.id) }}">{{ t.title }}</a> {{ status(t) }}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+      <h4>Questions they attached to others' Conversations ({{ record.pollster|length }})</h4>
+      <ul>{% for t in record.pollster %}<li><a href="{{ url_for('TopicDetail', topic_id=t.id) }}">{{ t.title }}</a>: {{ t.poll_question }}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+      <h4>Their Votes ({{ record.votes|length }})</h4>
+      <ul>{% for t, v in record.votes %}<li><a href="{{ url_for('TopicDetail', topic_id=t.id) }}">{{ t.title }}</a>:
+        {% if v.ranking %}{{ v.ranking|join(', ') }}{% elif v.points %}{% for c, n in v.points.items() %}{{ c }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ v.choice.value }}{% endif %}
+        <span class="muted">— {{ v.comment }}</span></li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+      <h4>Their Comments ({{ record.comments|length }})</h4>
+      <ul>{% for t, p in record.comments %}<li><a href="{{ url_for('TopicDetail', topic_id=t.id) }}">{{ t.title }}</a>, {{ p.timestamp|day }}: <span class="muted">{{ p.text|truncate(160) }}</span></li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+</div>
 {% endblock %}

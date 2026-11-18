@@ -121,6 +121,9 @@ _TOPIC_COLUMNS_ADDED = {
     "group_name": "TEXT NOT NULL DEFAULT 'A'",
     "split_group": "TEXT",
     "group_flags_json": "TEXT NOT NULL DEFAULT '[]'",
+    # Later fields, kept together: how the Question is answered, what the
+    # count found, withdrawal, and same-person rounds (see _ExtraToJson).
+    "extra_json": "TEXT NOT NULL DEFAULT '{}'",
 }
 
 
@@ -262,7 +265,9 @@ def _VotesToJson(votes):
             pid: [
                 {
                     "participant_id": r.participant_id,
-                    "choice": r.choice.value,
+                    "choice": r.choice.value if r.choice else None,
+                    "ranking": r.ranking,
+                    "points": r.points,
                     "comment": r.comment,
                     "timestamp": _Iso(r.timestamp),
                     "revoked": r.revoked,
@@ -282,7 +287,9 @@ def _VotesFromJson(raw):
         votes[pid] = [
             VoteRecord(
                 participant_id=r["participant_id"],
-                choice=VoteChoice(r["choice"]),
+                choice=VoteChoice(r["choice"]) if r.get("choice") else None,
+                ranking=r.get("ranking"),
+                points=r.get("points"),
                 comment=r["comment"],
                 timestamp=_ParseDateTime(r["timestamp"]),
                 revoked=r["revoked"],
@@ -320,6 +327,7 @@ def _PostsToJson(posts):
                 "timestamp": _Iso(p.timestamp),
                 "extended": p.extended,
                 "near_identical_to": _Iso(p.near_identical_to),
+                "removed_by": p.removed_by,
             }
             for p in posts
         ]
@@ -335,6 +343,7 @@ def _PostsFromJson(raw):
             timestamp=_ParseDateTime(p["timestamp"]),
             extended=p["extended"],
             near_identical_to=_ParseDateTime(p["near_identical_to"]),
+            removed_by=p.get("removed_by"),
         )
         for p in json.loads(raw or "[]")
     ]
@@ -364,6 +373,24 @@ def _NotesFromJson(raw):
         )
         for n in json.loads(raw or "[]")
     ]
+
+
+_EXTRA_FIELDS = (
+    "vote_kind", "choices", "seats", "points", "outcome", "withdrawn", "description_removed_by",
+    "also_same_as", "round", "previous_round_id", "evidence",
+)
+
+
+def _ExtraToJson(topic):
+    data = {name: getattr(topic, name) for name in _EXTRA_FIELDS}
+    data["evidence"] = [{**e, "at": _Iso(e["at"])} for e in topic.evidence]
+    return json.dumps(data, default=str)
+
+
+def _ExtraFromJson(raw):
+    data = {k: v for k, v in json.loads(raw or "{}").items() if k in _EXTRA_FIELDS}
+    data["evidence"] = [{**e, "at": _ParseDateTime(e["at"])} for e in data.get("evidence", [])]
+    return data
 
 
 def SaveParticipant(conn, participant: Participant):
@@ -398,8 +425,9 @@ def SaveTopic(conn, topic: Topic):
             rules_json, target_subsection, target_participant_id, proposed_rule_config_json,
             readers_json, votes_json, closed, closed_at, result, last_activity_at,
             software_ref, posts_json, restarts_json, dismissal_notes_json, dismissal_effects_json,
-            pollster_id, question_attached_at, asked_to_vote_json, same_as_id, group_name, split_group, group_flags_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            pollster_id, question_attached_at, asked_to_vote_json, same_as_id, group_name, split_group, group_flags_json,
+            extra_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             description = excluded.description,
@@ -409,6 +437,10 @@ def SaveTopic(conn, topic: Topic):
             asked_to_vote_json = excluded.asked_to_vote_json,
             group_name = excluded.group_name,
             group_flags_json = excluded.group_flags_json,
+            extra_json = excluded.extra_json,
+            target_subsection = excluded.target_subsection,
+            proposed_rule_config_json = excluded.proposed_rule_config_json,
+            software_ref = excluded.software_ref,
             readers_json = excluded.readers_json,
             votes_json = excluded.votes_json,
             posts_json = excluded.posts_json,
@@ -450,6 +482,7 @@ def SaveTopic(conn, topic: Topic):
             topic.group,
             topic.split_group,
             json.dumps(topic.group_flags),
+            _ExtraToJson(topic),
         ),
     )
     conn.commit()
@@ -740,6 +773,7 @@ def LoadHouse(conn) -> Meetinghouse:
             group=row["group_name"] or "A",
             split_group=row["split_group"],
             group_flags=json.loads(row["group_flags_json"] or "[]"),
+            **_ExtraFromJson(row["extra_json"]),
         )
         house.topics[topic.id] = topic
 

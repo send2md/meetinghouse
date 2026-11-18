@@ -19,13 +19,14 @@ Words. The design document's words differ from some names in this
 code, which predate them. In code a `Topic` is a Conversation, a
 `subsection` is a Committee, a `DiscussionPost` is a Comment, the
 `poll_question` is the Question, `quiet_time` is the Seasoning Time,
-`topic.readers` are the Contactors, `voter_fraction` is the Threshold
+`topic.readers` are the Contacters, `voter_fraction` is the Threshold
 and `approval_fraction` the Approval.
 
-* Forum votes are Yes / Abstain / No, and Abstain ("standing aside")
-  counts with Yes. Rules and Jury votes are Yes / No only.
-* A Forum Conversation may start without a Question; any Contactor
-  may attach one later and becomes its Pollster. Rules and Jury
+* Forum Questions are answered Yes / Abstain / No (Abstain, "standing
+  aside", counts with Yes), by Ranked Choice, or by Distribute the
+  Points, as the Pollster chooses. Rules and Jury votes are Yes / No.
+* A Forum or Rules Conversation may start without a Question; any
+  Contacter may attach one later and becomes its Pollster. Jury
   Conversations always start with one, asked by their Initiator.
 * A Conversation closes once its Question has been attached for its
   Minimum Life and it has then gone without new activity for its
@@ -34,10 +35,10 @@ and `approval_fraction` the Approval.
   the Conversation open. A Comment nearly identical to one the same
   person already made there uses up one of their 5 but never restarts
   it. A Conversation without a Question never closes.
-* The Threshold is Voters / Contactors. A Contactor is a current
-  Member who has touched the Conversation (opened it, commented or
-  voted). A paused Member (yearly check lapsed) stays a Contactor
-  only where they voted, and those votes count.
+* The Threshold is Voters / Contacters. A Contacter is a current
+  Member who has Touched the Conversation (opened it, commented or
+  voted). A paused Member (yearly check lapsed) is not a Contacter and
+  their Votes don't count until they return; then all of it comes back.
 * A Rules Conversation changes ONE setting (Threshold or Approval) of
   one Committee, by at most 5% of its current value (always at least
   1 point), in whole percentages, never below 9% or above 100%; only
@@ -46,9 +47,12 @@ and `approval_fraction` the Approval.
   software change.
 * Only one Jury Topic per person may be open. A passed one dismisses
   the person (2 weeks, doubling each time, never permanently); their
-  votes and Reader status come off every open Topic, whose quiet clock
-  restarts and which then carry a note naming them. When the dismissal
-  ends they return quietly, with all rights; old votes stay removed.
+  Comments, Votes and Contacter status come off every open Topic, whose
+  quiet clock restarts and which then carry a note naming them. A
+  Conversation they started keeps its Title if anyone else took part
+  (otherwise it is withdrawn); a Question they attached stays if anyone
+  has Voted (otherwise it comes off). When the dismissal ends they
+  return quietly, with all rights; old Comments and Votes stay removed.
 * A Topic/Poll with no Readers, or no live votes, FAILS rather than
   raising an error.
 """
@@ -226,9 +230,21 @@ class RuleChange:
 # Fixed for every Committee: no Rules vote can change these.
 # Who starts the Conversations the site starts by itself (same-person checks).
 MEETINGHOUSE_ID = "meetinghouse"
-# A same-person Question passes with 51% of its Yes and No Votes ("I can't
-# tell" counts toward the Threshold but not toward Approval).
-SAME_PERSON_APPROVAL = 0.51
+# A same-person Question ("Are these the same person?") is answered Yes,
+# No or "I can't tell", each counted on its own. It closes once 2 weeks pass
+# with no new Vote, and has no Threshold. Yes wins if it outnumbers No and
+# "I can't tell" together; No wins the same way; fewer than 3 Votes lets the
+# newcomer in; anything else goes to a second round.
+SAME_PERSON_TIME = dt.timedelta(weeks=2)
+SAME_PERSON_MIN_VOTES = 3
+
+# How a Question is answered. Forum Pollsters choose; elsewhere it's Yes or No.
+YES_NO = "yes_no"
+RANKED = "ranked"
+POINTS = "points"
+VOTE_KINDS = {YES_NO: "Yes, Abstain or No", RANKED: "Ranked Choice", POINTS: "Distribute the Points"}
+MAX_CHOICES = 20
+MAX_POINTS = 10000
 
 SEASONING_TIME = dt.timedelta(weeks=3)
 MINIMUM_LIFE = dt.timedelta(weeks=3)
@@ -347,12 +363,16 @@ class VoteRecord:
     """
 
     participant_id: str
-    choice: VoteChoice
+    choice: Optional[VoteChoice]
     comment: str
     timestamp: dt.datetime
     revoked: bool = False
     revoked_at: Optional[dt.datetime] = None
     removed_by: Optional[str] = None
+    # A Ranked Choice ballot: choices, most preferred first.
+    ranking: Optional[List[str]] = None
+    # A Distribute the Points ballot: {choice: points}.
+    points: Optional[Dict[str, int]] = None
 
     def IsLive(self):
         return not self.revoked and self.removed_by is None
@@ -373,6 +393,8 @@ class DiscussionPost:
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     extended: bool = False
     near_identical_to: Optional[dt.datetime] = None
+    # The Jury Conversation whose Dismissal took this Comment off, if one did.
+    removed_by: Optional[str] = None
 
 
 @dataclass
@@ -420,11 +442,31 @@ class Topic:
     same_as_id: Optional[str] = None
     # The group a Conversation belongs to: "A" is all of Meetinghouse; after a
     # split, "AA" and "AB" are its halves, and so on. Only the group's Members
-    # can be its Contactors and Vote. A split Conversation ("Should Group X
+    # can be its Contacters and Vote. A split Conversation ("Should Group X
     # split?") names the group in split_group.
     group: str = "A"
     split_group: Optional[str] = None
     group_flags: List[str] = field(default_factory=list)
+    # How the Question is answered (YES_NO, RANKED or POINTS), and for the
+    # last two its choices, how many win (Ranked Choice) and how many points
+    # each Voter gives (Distribute the Points).
+    vote_kind: str = YES_NO
+    choices: List[str] = field(default_factory=list)
+    seats: int = 1
+    points: int = 0
+    # What the count found when it closed: Ranked Choice winners and their
+    # share, Distribute the Points totals, or a same-person answer.
+    outcome: dict = field(default_factory=dict)
+    # Withdrawn: its Initiator was Dismissed before anyone else took part.
+    withdrawn: bool = False
+    # The Jury Conversation whose Dismissal took the Initiator's opening words off.
+    description_removed_by: Optional[str] = None
+    # Same-person checks: everyone else whose face matched, which round this is,
+    # the first round's Conversation, and what the two people sent the Jury.
+    also_same_as: List[str] = field(default_factory=list)
+    round: int = 1
+    previous_round_id: Optional[str] = None
+    evidence: List[dict] = field(default_factory=list)
 
     def __post_init__(self):
         if self.last_activity_at is None:
@@ -437,6 +479,10 @@ class Topic:
     def HasPoll(self):
         """Return whether this Topic carries a Poll question."""
         return self.poll_question is not None
+
+    def IsBallot(self):
+        """Whether Votes here are Ranked Choice or Distribute the Points ballots."""
+        return self.vote_kind in (RANKED, POINTS)
 
     def AllowedChoices(self):
         """Forum keeps Abstain ("standing aside"); Rules and Jury are Yes or No."""
@@ -631,6 +677,10 @@ class Meetinghouse:
         software_ref=None,
         group="A",
         split_group=None,
+        vote_kind=YES_NO,
+        choices=None,
+        seats=1,
+        points=None,
     ):
         """Author a new Topic, enforcing each subsection's required fields."""
         author = self._RequireActive(author_id, now)
@@ -654,9 +704,9 @@ class Meetinghouse:
             proposed_change = software_ref = None
         elif subsection is Subsection.RULES:
             group = "A"  # the Rules are global, decided by all of Meetinghouse
-            if (proposed_change is None) == (not software_ref):
+            if proposed_change is not None and software_ref:
                 raise InvalidTopic(
-                    "A Rules Conversation either changes one setting or approves a software change."
+                    "A Rules Question either changes one setting or approves a software change, not both."
                 )
             if proposed_change is not None:
                 existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
@@ -674,7 +724,9 @@ class Meetinghouse:
                 )
             else:
                 target_subsection = None
-            poll_question = poll_question or "Adopt this change?"
+            # Without a change or software to approve, it is a Discussion; a
+            # Question can be attached later.
+            poll_question = "Adopt this change?" if (proposed_change or software_ref) else None
         if subsection is Subsection.JURY:
             if target_participant_id is None or target_participant_id not in self.participants:
                 raise InvalidTopic("A Jury Conversation must name an existing Member.")
@@ -691,6 +743,11 @@ class Meetinghouse:
             poll_question = None
         if not title or not title.strip():
             raise InvalidTopic("Every Conversation needs a Title.")
+        ballot = {}
+        if poll_question is not None and subsection is Subsection.FORUM:
+            ballot = self._CheckBallotKind(vote_kind, choices, seats, points)
+        elif vote_kind not in (None, YES_NO):
+            raise InvalidTopic("Ranked Choice and Distribute the Points are for Forum Questions.")
 
         topic = Topic(
             id=str(uuid.uuid4()),
@@ -709,11 +766,44 @@ class Meetinghouse:
             question_attached_at=now if poll_question else None,
             group=group,
             split_group=split_group if subsection is Subsection.RULES else None,
+            **ballot,
         )
         self.topics[topic.id] = topic
         self._Log("topic_created", now, topic_id=topic.id, author_id=author.id, group=group)
         self.MarkRead(topic.id, author.id, now)
         return topic
+
+    def _CheckBallotKind(self, vote_kind, choices, seats, points):
+        """Check a Forum Pollster's choice of how the Question is answered; return the Topic fields."""
+        vote_kind = vote_kind or YES_NO
+        if vote_kind not in VOTE_KINDS:
+            raise InvalidTopic("Choose how the Question is answered.")
+        if vote_kind == YES_NO:
+            return {"vote_kind": YES_NO}
+        cleaned = []
+        for choice in choices or []:
+            choice = " ".join(str(choice).split())
+            if choice and choice.lower() not in (c.lower() for c in cleaned):
+                cleaned.append(choice)
+        if len(cleaned) < 2:
+            raise InvalidTopic("List at least two different choices.")
+        if len(cleaned) > MAX_CHOICES:
+            raise InvalidTopic(f"List at most {MAX_CHOICES} choices.")
+        if vote_kind == RANKED:
+            try:
+                seats = int(1 if seats in (None, "") else seats)
+            except (TypeError, ValueError):
+                raise InvalidTopic("Say how many choices will win.")
+            if not 1 <= seats < len(cleaned):
+                raise InvalidTopic("The number of winners must be at least 1 and fewer than the number of choices.")
+            return {"vote_kind": RANKED, "choices": cleaned, "seats": seats}
+        try:
+            points = int(points)
+        except (TypeError, ValueError):
+            raise InvalidTopic("Say how many points each Voter has to give.")
+        if not 1 <= points <= MAX_POINTS:
+            raise InvalidTopic(f"Each Voter's points must be between 1 and {MAX_POINTS}.")
+        return {"vote_kind": POINTS, "choices": cleaned, "points": points}
 
     def OpenSamePersonCheck(self, newcomer_id):
         for topic in self.topics.values():
@@ -721,45 +811,76 @@ class Meetinghouse:
                 return topic
         return None
 
-    def CreateSamePersonCheck(self, newcomer_id, member_id, now):
+    def CreateSamePersonCheck(self, newcomer_id, member_id, now, also=(), round=1, previous_round_id=None):
         """The site's own Jury Conversation when a newcomer's face still matches
-        someone's after a new selfie: "Are these the same person?"."""
+        someone's after a new selfie: "Are these the same person?".
+
+        `member_id` is the closest match and `also` anyone else who matched.
+        Round 2 follows a first round that ended without a clear answer, with
+        whatever the two people send the Jury.
+        """
         existing = self.OpenSamePersonCheck(newcomer_id)
         if existing is not None:
             return existing
         newcomer = self.participants[newcomer_id]
         member = self.participants[member_id]
-        question = f"Are {newcomer.name} (joining) and {member.name} the same person?"
+        others = [pid for pid in also if pid != member_id and pid in self.participants]
+        names = " and ".join([member.name] + [self.participants[pid].name for pid in others])
+        question = f"Is {newcomer.name} (joining) the same person as {names}?"
+        description = (
+            f"{newcomer.name} passed their ID check, but their face closely matches {names}'s, "
+            "even after a new selfie. Software can't tell twins or look-alikes from one person joining twice, "
+            "so the Meeting decides. Yes: they are the same person. No: they are different people. "
+            "If you can't tell, say so. Each answer is counted on its own; the Conversation closes once "
+            "2 weeks pass with no new Vote."
+        )
+        if round > 1:
+            description = (
+                f"Second look. The first round didn't give a clear answer, so {newcomer.name} and {names} "
+                "were asked for more: a photo, and why they are different people or the same one. "
+                "What they sent is below. " + description
+            )
         topic = Topic(
             id=str(uuid.uuid4()),
             subsection=Subsection.JURY,
             author_id=MEETINGHOUSE_ID,
-            title=f"Same person? {newcomer.name} and {member.name}",
-            description=(
-                f"{newcomer.name} passed their ID check, but their face closely matches {member.name}'s, "
-                "even after a new selfie. Software can't tell twins or look-alikes from one person joining twice, "
-                "so the Meeting decides. Yes: they are the same person. No: they are different people. "
-                "If you can't tell, say so: “I can't tell” counts toward the Threshold, not toward Approval."
-            ),
+            title=f"Same person? {newcomer.name} and {names}" + (" (second look)" if round > 1 else ""),
+            description=description,
             poll_question=question,
             created_at=now,
-            rules=self.current_rules[Subsection.JURY],
+            rules=RuleConfig(quiet_time=SAME_PERSON_TIME, min_life=SAME_PERSON_TIME, voter_fraction=0.0, approval_fraction=0.5),
             target_participant_id=newcomer_id,
             same_as_id=member_id,
+            also_same_as=others,
             pollster_id=MEETINGHOUSE_ID,
             question_attached_at=now,
+            round=round,
+            previous_round_id=previous_round_id,
         )
         self.topics[topic.id] = topic
-        self._Log("topic_created", now, topic_id=topic.id, author_id=MEETINGHOUSE_ID, same_person=True)
+        self._Log("topic_created", now, topic_id=topic.id, author_id=MEETINGHOUSE_ID, same_person=True, round=round)
         return topic
 
+    def AddEvidence(self, topic_id, role, participant_id, text, photo_path, now):
+        """What a newcomer or their match sends the Jury in a same-person second round."""
+        topic = self._GetOpenTopic(topic_id)
+        if not topic.same_as_id:
+            raise InvalidTopic("Only a same-person Conversation takes photos and words from the two people.")
+        if not (text or "").strip() and not photo_path:
+            raise InvalidTopic("Send a photo, some words, or both.")
+        topic.evidence.append(
+            {"role": role, "participant_id": participant_id, "text": (text or "").strip(), "photo_path": photo_path or "", "at": now}
+        )
+        topic.last_activity_at = now  # the Jury gets a full 2 weeks to look at it
+        self._Log("same_person_evidence", now, topic_id=topic_id, participant_id=participant_id, role=role)
+
     def FlagWrongGroup(self, topic_id, participant_id, now):
-        """A Contactor says this Conversation is in the wrong group (first week only)."""
+        """A Contacter says this Conversation is in the wrong group (first week only)."""
         topic = self._GetOpenTopic(topic_id)
         if now - topic.created_at > dt.timedelta(weeks=1):
             raise InvalidTopic("A Conversation can be flagged as being in the wrong group only during its first week.")
         if participant_id not in topic.readers:
-            raise InvalidTopic("Only its Contactors can flag a Conversation.")
+            raise InvalidTopic("Only its Contacters can flag a Conversation.")
         if participant_id not in topic.group_flags:
             topic.group_flags.append(participant_id)
             self._Log("group_flagged", now, topic_id=topic_id, participant_id=participant_id)
@@ -790,33 +911,70 @@ class Meetinghouse:
         self._RequireActive(participant_id, now)
         if participant_id in topic.readers:
             return False
-        if topic.same_as_id and participant_id in (topic.target_participant_id, topic.same_as_id):
-            return False  # the two people it's about aren't its Contactors
+        if topic.same_as_id and participant_id in (topic.target_participant_id, topic.same_as_id, *topic.also_same_as):
+            return False  # the people it's about aren't its Contacters
         if not self.InGroup(participant_id, topic.group):
-            return False  # only the group's Members are its Contactors
+            return False  # only the group's Members are its Contacters
         topic.readers[participant_id] = now
         return True
 
-    def AttachQuestion(self, topic_id, participant_id, question, now):
-        """Attach the Question to a Conversation that has none; the asker becomes its Pollster.
+    def AttachQuestion(self, topic_id, participant_id, question, now, vote_kind=YES_NO, choices=None, seats=1, points=None):
+        """Attach the Question to a Forum Conversation that has none; the asker becomes its Pollster.
 
-        Only Forum Conversations start without a Question. Attaching one
-        starts its Minimum Life, so it is shown to everyone for at least
-        that long before it can close.
+        The Pollster chooses how it is answered: Yes, Abstain or No, Ranked
+        Choice, or Distribute the Points. Attaching it starts its Minimum
+        Life, so it is shown to everyone for at least that long before it
+        can close. (Rules Questions are attached with AttachRulesQuestion.)
         """
         if not question or not question.strip():
             raise InvalidTopic("Write the Question you'd like the Meeting to decide.")
         topic = self._GetOpenTopic(topic_id)
         if topic.HasPoll():
             raise InvalidTopic("This Conversation already has its Question. There can be only one.")
+        if topic.subsection is not Subsection.FORUM:
+            raise InvalidTopic("A Rules Question changes one setting or approves a software change.")
         self._RequireActive(participant_id, now)
         self._RequireInGroup(topic, participant_id)
+        ballot = self._CheckBallotKind(vote_kind, choices, seats, points)
+        for name, value in ballot.items():
+            setattr(topic, name, value)
         topic.readers.setdefault(participant_id, now)
         topic.poll_question = question.strip()
         topic.pollster_id = participant_id
         topic.question_attached_at = now
         topic.last_activity_at = now
-        self._Log("question_attached", now, topic_id=topic_id, participant_id=participant_id)
+        self._Log("question_attached", now, topic_id=topic_id, participant_id=participant_id, vote_kind=topic.vote_kind)
+        return topic
+
+    def AttachRulesQuestion(self, topic_id, participant_id, now, proposed_change=None, software_ref=None):
+        """Attach the Question to a Rules Conversation that started as a Discussion:
+        one setting's new value, or one exact software version to approve."""
+        topic = self._GetOpenTopic(topic_id)
+        if topic.subsection is not Subsection.RULES or topic.split_group:
+            raise InvalidTopic("Only a Rules Discussion takes a setting change or a software change.")
+        if topic.HasPoll():
+            raise InvalidTopic("This Conversation already has its Question. There can be only one.")
+        if (proposed_change is None) == (not software_ref):
+            raise InvalidTopic("Choose one setting and its new value, or give one software version.")
+        self._RequireActive(participant_id, now)
+        if proposed_change is not None:
+            existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
+            if existing is not None:
+                raise DuplicateTopic(
+                    f"There's already an open Conversation about {proposed_change.Describe()} — join that one instead.",
+                    existing.id,
+                )
+            self.CheckRuleChange(proposed_change)
+            topic.proposed_change = proposed_change
+            topic.target_subsection = proposed_change.subsection
+        else:
+            topic.software_ref = software_ref
+        topic.readers.setdefault(participant_id, now)
+        topic.poll_question = "Adopt this change?"
+        topic.pollster_id = participant_id
+        topic.question_attached_at = now
+        topic.last_activity_at = now
+        self._Log("question_attached", now, topic_id=topic_id, participant_id=participant_id, vote_kind=YES_NO)
         return topic
 
     def _UseRestart(self, topic, participant_id, kind):
@@ -838,10 +996,12 @@ class Meetinghouse:
         topic = self._GetOpenTopic(topic_id)
         if not topic.HasPoll():
             raise NoPollOnTopic("This Conversation has no Question to Vote on yet.")
+        if topic.IsBallot():
+            raise InvalidTopic(f"This Question is answered by {VOTE_KINDS[topic.vote_kind]}: fill in the ballot.")
         if choice not in topic.AllowedChoices():
             raise InvalidTopic(f"Abstain isn't an option in the {topic.subsection.value} Committee: Vote Yes or No.")
         self._RequireActive(participant_id, now)
-        if topic.same_as_id and participant_id in (topic.target_participant_id, topic.same_as_id):
+        if topic.same_as_id and participant_id in (topic.target_participant_id, topic.same_as_id, *topic.also_same_as):
             raise InvalidTopic("This Conversation is about you, so it's for the rest of the Meeting to decide.")
         self._RequireInGroup(topic, participant_id)
 
@@ -855,6 +1015,55 @@ class Meetinghouse:
         self._Log(
             "vote_cast", now, topic_id=topic_id, participant_id=participant_id, choice=choice.value
         )
+        return record
+
+    def CastBallot(self, topic_id, participant_id, comment, now, ranking=None, points=None):
+        """Cast, or replace, a Ranked Choice or Distribute the Points ballot.
+
+        Like every Vote it needs its reason, and only the person's first 5
+        Votes restart the Seasoning Time.
+        """
+        if not comment or not comment.strip():
+            raise InvalidTopic("Every Vote needs its reason. Please write why you're Voting this way.")
+        topic = self._GetOpenTopic(topic_id)
+        if not topic.HasPoll():
+            raise NoPollOnTopic("This Conversation has no Question to Vote on yet.")
+        if not topic.IsBallot():
+            raise InvalidTopic("This Question is answered Yes or No.")
+        self._RequireActive(participant_id, now)
+        self._RequireInGroup(topic, participant_id)
+        record = VoteRecord(participant_id=participant_id, choice=None, comment=comment, timestamp=now)
+        if topic.vote_kind == RANKED:
+            ranking = [c for c in (ranking or []) if c]
+            if not ranking:
+                raise InvalidTopic("Rate at least one choice 1st.")
+            if len(set(ranking)) != len(ranking) or any(c not in topic.choices for c in ranking):
+                raise InvalidTopic("Rate each choice at most once, using the choices listed.")
+            record.ranking = list(ranking)
+        else:
+            given = {}
+            for choice, amount in (points or {}).items():
+                if choice not in topic.choices:
+                    raise InvalidTopic("Give points only to the choices listed.")
+                try:
+                    amount = int(amount or 0)
+                except (TypeError, ValueError):
+                    raise InvalidTopic("Points are whole numbers.")
+                if amount < 0:
+                    raise InvalidTopic("Points can't be less than zero.")
+                if amount:
+                    given[choice] = amount
+            total = sum(given.values())
+            if total == 0:
+                raise InvalidTopic("Give at least one point.")
+            if total > topic.points:
+                raise InvalidTopic(f"You have {topic.points} points to give, and these add up to {total}.")
+            record.points = given
+        topic.readers.setdefault(participant_id, now)
+        topic.votes.setdefault(participant_id, []).append(record)
+        if self._UseRestart(topic, participant_id, "votes"):
+            topic.last_activity_at = now
+        self._Log("vote_cast", now, topic_id=topic_id, participant_id=participant_id, choice=topic.vote_kind)
         return record
 
     def RevokeVote(self, topic_id, participant_id, now):
@@ -919,33 +1128,91 @@ class Meetinghouse:
 
     # --- Counting -----------------------------------------------------------------
 
+    def _Counts(self, participant_id, topic, now):
+        """Whether this person counts in this Conversation right now: a current
+        Member of its group, not paused (yearly check lapsed) and not dismissed."""
+        participant = self.participants.get(participant_id)
+        return (
+            participant is not None
+            and participant.IsParticipant(now)
+            and not participant.IsDismissed(now)
+            and self.InGroup(participant_id, topic.group)
+        )
+
     def EffectiveReaders(self, topic, now):
-        """This Topic's Readers who count toward turnout right now.
+        """This Topic's Contacters who count toward the Threshold right now.
 
-        A current Participant counts. A paused one (form lapsed) counts
-        only where they still have a live vote. A dismissed one doesn't.
+        A paused Member isn't one until they return, and a dismissed one isn't.
         """
-        readers = set()
-        for participant_id in topic.readers:
-            participant = self.participants.get(participant_id)
-            if participant is None or participant.IsDismissed(now) or not self.InGroup(participant_id, topic.group):
-                continue
-            if participant.IsParticipant(now) or topic.CurrentVote(participant_id) is not None:
-                readers.add(participant_id)
-        return readers
+        return {pid for pid in topic.readers if self._Counts(pid, topic, now)}
 
-    def EffectiveVoteCounts(self, topic, now):
-        """Return live Vote counts, excluding currently-dismissed Participants."""
-        counts = {choice: 0 for choice in VoteChoice}
+    def EffectiveVotes(self, topic, now):
+        """Every live Vote or ballot that counts right now."""
+        records = []
         for participant_id in topic.votes:
             record = topic.CurrentVote(participant_id)
-            if record is None:
-                continue
-            participant = self.participants.get(participant_id)
-            if participant is None or participant.IsDismissed(now) or not self.InGroup(participant_id, topic.group):
-                continue
-            counts[record.choice] += 1
+            if record is not None and self._Counts(participant_id, topic, now):
+                records.append(record)
+        return records
+
+    def EffectiveVoteCounts(self, topic, now):
+        """Live Yes / Abstain / No counts. (Ballots are counted by BallotStanding.)"""
+        counts = {choice: 0 for choice in VoteChoice}
+        for record in self.EffectiveVotes(topic, now):
+            if record.choice is not None:
+                counts[record.choice] += 1
         return counts
+
+    def BallotStanding(self, topic, now):
+        """How a Ranked Choice or Distribute the Points Question stands right now.
+
+        Ranked Choice: choices are dropped, fewest 1st ratings first, until only
+        the winners are left; `share` is the part of all ballots counting for
+        them at the end. In the Forum they need the Forum's Approval.
+        Distribute the Points: each choice's total. There is no winner.
+        """
+        import ranked
+
+        records = self.EffectiveVotes(topic, now)
+        if topic.vote_kind == RANKED:
+            ballots = [r.ranking or [] for r in records]
+            if not ballots:
+                return {"kind": RANKED, "ballots": 0, "winners": [], "share": 0.0, "rounds": [], "final": {}, "first": {}}
+            counted = ranked.Count(ballots, topic.choices, topic.seats, to_end=True)
+            final = counted["rounds"][-1]["counts"] if counted["rounds"] else {}
+            share = sum(final.get(w, 0) for w in counted["winners"]) / len(ballots)
+            return {
+                "kind": RANKED,
+                "ballots": len(ballots),
+                "winners": counted["winners"],
+                "share": share,
+                "rounds": counted["rounds"],
+                "final": final,
+                "first": counted["rounds"][0]["counts"] if counted["rounds"] else {},
+            }
+        totals = {choice: 0 for choice in topic.choices}
+        for record in records:
+            for choice, amount in (record.points or {}).items():
+                if choice in totals:
+                    totals[choice] += amount
+        return {"kind": POINTS, "ballots": len(records), "totals": totals, "given": sum(totals.values())}
+
+    def SamePersonCounts(self, topic, now):
+        """Yes, No and "I can't tell", each counted on its own."""
+        counts = self.EffectiveVoteCounts(topic, now)
+        return {"yes": counts[VoteChoice.YES], "no": counts[VoteChoice.NO], "cant_tell": counts[VoteChoice.ABSTAIN]}
+
+    def SamePersonAnswer(self, topic, now):
+        """"same", "different" or "unsure" (no clear answer: a second round, or after it a refusal)."""
+        c = self.SamePersonCounts(topic, now)
+        total = c["yes"] + c["no"] + c["cant_tell"]
+        if total < SAME_PERSON_MIN_VOTES:
+            return "different"  # too few Votes: a quiet Jury never keeps a real person out
+        if c["yes"] > c["no"] + c["cant_tell"]:
+            return "same"
+        if c["no"] > c["yes"] + c["cant_tell"]:
+            return "different"
+        return "unsure"
 
     def DismissedCount(self, topic, now):
         """How many people this Topic lost to a dismissal that is still in effect."""
@@ -965,26 +1232,34 @@ class Meetinghouse:
         return now - topic.last_activity_at >= topic.rules.quiet_time
 
     def Evaluate(self, topic, now):
-        """Compute PASSED or FAILED for this Topic's Poll, per its Rule snapshot."""
+        """Compute PASSED or FAILED for this Topic's Poll, per its Rule snapshot.
+
+        A same-person Question PASSES when the answer is "same"; see
+        SamePersonAnswer. Distribute the Points PASSES once its Threshold is
+        met (its totals then stand); Ranked Choice also needs its winners'
+        share to reach the Approval.
+        """
+        if topic.same_as_id:
+            return PollResult.PASSED if self.SamePersonAnswer(topic, now) == "same" else PollResult.FAILED
         readers = self.EffectiveReaders(topic, now)
-        counts = self.EffectiveVoteCounts(topic, now)
-        voters = sum(counts.values())
+        voters = len(self.EffectiveVotes(topic, now))
 
         if not readers:
             return PollResult.FAILED
         if voters / len(readers) < topic.rules.voter_fraction:
             return PollResult.FAILED
 
+        if topic.vote_kind == POINTS:
+            return PollResult.PASSED if voters else PollResult.FAILED
+        if topic.vote_kind == RANKED:
+            standing = self.BallotStanding(topic, now)
+            if standing["winners"] and standing["share"] >= topic.rules.approval_fraction - _EPSILON:
+                return PollResult.PASSED
+            return PollResult.FAILED
+
+        counts = self.EffectiveVoteCounts(topic, now)
         required = topic.rules.approval_fraction
-        if topic.same_as_id:
-            # "I can't tell" counts toward the Threshold, not toward Approval;
-            # if most Voters can't tell, the newcomer gets the benefit of the doubt.
-            if counts[VoteChoice.ABSTAIN] * 2 > voters:
-                return PollResult.FAILED
-            favorable = counts[VoteChoice.YES]
-            required = SAME_PERSON_APPROVAL
-        else:
-            favorable = counts[VoteChoice.YES] + counts[VoteChoice.ABSTAIN]
+        favorable = counts[VoteChoice.YES] + counts[VoteChoice.ABSTAIN]
         total_decided = favorable + counts[VoteChoice.NO]
         if total_decided == 0:
             return PollResult.FAILED
@@ -1014,9 +1289,16 @@ class Meetinghouse:
     def _CloseTopic(self, topic, now):
         """Evaluate, close, and apply the side effects of a decided Topic."""
         topic.result = self.Evaluate(topic, now)
+        if topic.same_as_id:
+            topic.outcome = {"same_person": self.SamePersonAnswer(topic, now), **self.SamePersonCounts(topic, now)}
+        elif topic.IsBallot():
+            standing = self.BallotStanding(topic, now)
+            standing.pop("rounds", None)
+            topic.outcome = standing
         topic.closed = True
         topic.closed_at = now
-        self._Log("topic_closed", now, topic_id=topic.id, result=topic.result.value)
+        self._Log("topic_closed", now, topic_id=topic.id, result=topic.result.value, **(
+            {"winners": topic.outcome.get("winners")} if topic.vote_kind == RANKED else {}))
 
         if topic.result is not PollResult.PASSED:
             return
@@ -1051,24 +1333,64 @@ class Meetinghouse:
         )
 
     def _ApplyDismissal(self, topic, now):
-        """Dismiss a passed Jury Topic's target, and take them off every open Topic."""
+        """Dismiss a passed Jury Topic's target, and take them off every open Topic.
+
+        Their Comments, Votes and Contacter status come off, except that a
+        Conversation they started keeps its Title (under "Initiated by …,
+        who has been Dismissed") if anyone else has taken part, and is
+        withdrawn if nobody has; and a Question they attached stays if anyone
+        has Voted on it, and comes off if nobody has.
+        """
         participant = self.participants[topic.target_participant_id]
         ordinal = len(participant.dismissals) + 1
         duration = participant.NextDismissalDuration()
         dismissal = Dismissal(start=now, end=now + duration, ordinal=ordinal, topic_id=topic.id)
         participant.dismissals.append(dismissal)
+        pid = participant.id
 
         affected = []
+        withdrawn = []
         for other in self.topics.values():
             if other.closed or other.id == topic.id:
                 continue
-            pid = participant.id
-            if pid not in other.readers and other.CurrentVote(pid) is None:
+            own_posts = [p for p in other.posts if p.participant_id == pid and p.removed_by is None]
+            involved = (
+                pid in other.readers
+                or other.CurrentVote(pid) is not None
+                or own_posts
+                or other.author_id == pid
+                or other.pollster_id == pid
+            )
+            if not involved:
+                continue
+            others_took_part = any(
+                p.participant_id != pid and p.removed_by is None for p in other.posts
+            ) or any(vid != pid and other.CurrentVote(vid) is not None for vid in other.votes)
+            if other.author_id == pid and not others_took_part:
+                other.withdrawn = True
+                other.closed = True
+                other.closed_at = now
+                for post in own_posts:
+                    post.removed_by = topic.id
+                withdrawn.append(other)
+                self._Log("topic_withdrawn", now, topic_id=other.id, jury_topic_id=topic.id)
                 continue
             live = other.CurrentVote(pid)
             for record in other.votes.get(pid, []):
                 if record.IsLive():
                     record.removed_by = topic.id
+            for post in own_posts:
+                post.removed_by = topic.id
+            if other.author_id == pid and other.description:
+                other.description_removed_by = topic.id
+            if other.pollster_id == pid and other.HasPoll() and not other.same_as_id:
+                someone_voted = any(vid != pid and other.CurrentVote(vid) is not None for vid in other.votes)
+                if not someone_voted and other.subsection is Subsection.FORUM:
+                    other.poll_question = None
+                    other.pollster_id = None
+                    other.question_attached_at = None
+                    other.vote_kind, other.choices, other.seats, other.points = YES_NO, [], 1, 0
+                    self._Log("question_detached", now, topic_id=other.id, jury_topic_id=topic.id)
             other.readers.pop(pid, None)
             other.restarts.pop(pid, None)
             other.dismissal_notes.append(
@@ -1094,6 +1416,10 @@ class Meetinghouse:
                     "dismissed": self.DismissedCount(other, now),
                 }
             )
+        for other in withdrawn:
+            topic.dismissal_effects.append(
+                {"topic_id": other.id, "title": other.title, "subsection": other.subsection.value, "withdrawn": True}
+            )
         self._Log(
             "participant_dismissed",
             now,
@@ -1102,6 +1428,7 @@ class Meetinghouse:
             ordinal=ordinal,
             duration_days=duration.days,
             affected_topic_ids=[t.id for t in affected],
+            withdrawn_topic_ids=[t.id for t in withdrawn],
         )
 
     # --- Reading the record ---------------------------------------------------------
@@ -1137,6 +1464,8 @@ class Meetinghouse:
                     "title": topic.title,
                     "age": now - topic.created_at,
                     "has_question": topic.HasPoll(),
+                    "ballot": VOTE_KINDS[topic.vote_kind] if topic.HasPoll() and topic.IsBallot() else None,
+                    "ballots": len(self.EffectiveVotes(topic, now)),
                     "votes": {choice.value: count for choice, count in counts.items()},
                     "dismissed": self.DismissedCount(topic, now),
                 }

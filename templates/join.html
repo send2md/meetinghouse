@@ -36,7 +36,21 @@
   <h3>The Jury Committee is looking at your photo</h3>
   <p>Your ID check passed, but even your new selfie closely matches another Member's face. Software can't tell twins or look-alikes from
     one person joining twice, so the Meeting decides, in <a href="{{ url_for('TopicDetail', topic_id=review['topic_id']) }}">this Jury Conversation</a>.
-    You can read everything meanwhile. If too few Vote, or most can't tell, you're let in.</p>
+    You can read everything meanwhile. If fewer than 3 Members Vote, you're let in.</p>
+</div>
+{% elif review and review['stage'] == 'second_look' %}
+<div class="card notice">
+  <h3>The Jury Committee is taking a second look</h3>
+  <p>The Jury couldn't tell whether you are the same person as the Member your face matches, so you haven't been refused.
+    We've emailed you a private link: through it you can send the Jury a photo and say why you are a different person.
+    It all appears in <a href="{{ url_for('TopicDetail', topic_id=review['topic_id']) }}">this Jury Conversation</a>.</p>
+</div>
+{% elif review and review['stage'] == 'refused' and try_again %}
+<div class="card notice">
+  <h3>Not this time</h3>
+  <p>After a second look, the Jury Committee still couldn't tell that you are a different person from the Member your face matches
+    (<a href="{{ url_for('TopicDetail', topic_id=review['topic_id']) }}">the Conversation</a>).
+    You can try again from {{ try_again|day }}.</p>
 </div>
 {% elif review and review['stage'] == 'kept_out' %}
 <div class="card notice">

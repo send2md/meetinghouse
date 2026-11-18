@@ -42,6 +42,7 @@ import idcheck
 import meetinghouse
 import mailer
 import persistence
+import sameperson
 import security
 import stewards
 import tick_runner
@@ -249,7 +250,7 @@ def _OpenByCommittee(now):
     for topic in house.topics.values():
         if topic.closed:
             continue
-        counts = house.EffectiveVoteCounts(topic, now) if topic.HasPoll() else None
+        counts = house.EffectiveVoteCounts(topic, now) if topic.HasPoll() and not topic.IsBallot() else None
         open_by_subsection[topic.subsection].append(
             {"topic": topic, "counts": counts, "age": now - topic.created_at, "contactors": len(house.EffectiveReaders(topic, now))}
         )
@@ -274,6 +275,24 @@ def Tutorial():
 def Design():
     """The design document: how Meetinghouse works and why. Public."""
     return render_template("design.html")
+
+
+@app.route("/words")
+def Words():
+    """The words that have exact meanings in the Meetinghouse, in alphabetical order. Public."""
+    return render_template("words.html")
+
+
+@app.route("/ranked-choice")
+def RankedChoicePage():
+    """How a Ranked Choice Vote works. Public."""
+    return render_template("ranked_choice.html", forum_approval=house.current_rules[Subsection.FORUM].approval_fraction)
+
+
+@app.route("/distribute-the-points")
+def DistributePointsPage():
+    """How a Distribute the Points Vote works. Public."""
+    return render_template("distribute_points.html")
 
 
 @app.route("/look")
@@ -535,11 +554,26 @@ def Join():
     latest = security.LatestIdSession(conn, g.participant.id, idcheck.JOIN)
     return render_template(
         "join.html",
+        try_again=_JoinWaitUntil(g.participant.id, Now()),
         review=security.GetFaceReview(conn, g.participant.id),
         has_passkey=security.HasPasskeys(conn, g.participant.id),
         latest=latest,
         providers=idcheck.GetProviders(),
     )
+
+
+def _JoinWaitUntil(participant_id, now):
+    """When someone the Jury couldn't clear can try joining again, or None if they can now
+    (or are waiting on the Jury, kept out, or never matched anyone)."""
+    review = security.GetFaceReview(conn, participant_id)
+    if review is None:
+        return None
+    if review["stage"] in ("jury", "second_look", "kept_out"):
+        return dt.date.max
+    if review["stage"] == "refused":
+        again = dt.datetime.fromisoformat(review["updated_at"]) + sameperson.REFUSAL_WAIT
+        return again if now < again else None
+    return None
 
 
 def _StartIdCheck(purpose):
@@ -573,6 +607,8 @@ def JoinIdCheck():
     if not security.HasPasskeys(conn, g.participant.id):
         flash("Add your passkey first, so only you can log in to the account you're about to verify.")
         return redirect(url_for("Join"))
+    if _JoinWaitUntil(g.participant.id, Now()):
+        return redirect(url_for("Join"))
     target = _StartIdCheck(idcheck.JOIN)
     return redirect(target or url_for("Join"))
 
@@ -605,6 +641,12 @@ def ApplyIdResult(result: idcheck.IdResult):
     if result.selfie:
         participant_dir = os.path.join(UPLOAD_DIR, participant.id)
         os.makedirs(participant_dir, exist_ok=True)
+        if row["purpose"] == idcheck.RETAKE:
+            # Keep the first selfie: the Jury sees both if the new one still matches.
+            old = security.GetMember(conn, participant.id)["photo_path"]
+            if old and os.path.isfile(old):
+                first = os.path.join(participant_dir, "first-selfie" + os.path.splitext(old)[1])
+                os.replace(old, first)
         path = os.path.join(participant_dir, f"photo.{result.selfie_ext}")
         with open(path, "wb") as f:
             f.write(result.selfie)
@@ -642,12 +684,13 @@ def _CheckFaceThenAdmit(participant, purpose, now):
         tick_runner.AdmitMember(house, conn, participant, now, extra="Your ID check passed. ", spot_of=_SpotOf)
         return
     match_id, similarity = matches[0]
+    also = [pid for pid, _ in matches[1:]]
     if purpose == idcheck.JOIN:
         security.SetFaceReview(conn, participant.id, match_id, similarity, "retake", now)
         persistence.LogEvent(conn, {"kind": "face_match_retake", "at": now, "participant_id": participant.id})
         return
     prev_len = len(house.event_log)
-    topic = house.CreateSamePersonCheck(participant.id, match_id, now)
+    topic = house.CreateSamePersonCheck(participant.id, match_id, now, also=also)
     persistence.SaveTopic(conn, topic)
     FlushNewEvents(prev_len)
     security.SetFaceReview(conn, participant.id, match_id, similarity, "jury", now, topic.id)
@@ -751,6 +794,80 @@ def MemberPhoto(participant_id):
         return send_file(os.path.join(app.static_folder, "left-meetinghouse.svg"), mimetype="image/svg+xml")
     path = security.GetMember(conn, participant_id)["photo_path"]
     if not path or not os.path.isfile(path):
+        abort(404)
+    return send_file(path)
+
+
+def _FirstSelfie(participant_id):
+    """The path of a newcomer's first selfie, kept when a new one was asked for, or None."""
+    folder = os.path.join(UPLOAD_DIR, participant_id or "")
+    if not participant_id or not os.path.isdir(folder):
+        return None
+    for name in os.listdir(folder):
+        if name.startswith("first-selfie"):
+            return os.path.join(folder, name)
+    return None
+
+
+@app.route("/photo/<participant_id>/first")
+def FirstSelfie(participant_id):
+    """A newcomer's first selfie, shown beside the new one on a same-person Jury Conversation."""
+    if participant_id not in house.participants or not any(
+        t.same_as_id and t.target_participant_id == participant_id for t in house.topics.values()
+    ):
+        abort(404)
+    path = _FirstSelfie(participant_id)
+    if path is None:
+        abort(404)
+    return send_file(path)
+
+
+@app.route("/same-person/<token>", methods=["GET", "POST"])
+def SamePersonEvidence(token):
+    """Where a newcomer, or the Member whose face matches theirs, sends the Jury a photo and some words."""
+    link = sameperson.GetLink(conn, token)
+    topic = house.topics.get(link["topic_id"]) if link else None
+    if link is None or topic is None:
+        abort(404)
+    person = house.participants.get(link["participant_id"])
+    if request.method == "POST":
+        if topic.closed:
+            flash("This Jury Conversation has closed, so nothing more can be added.")
+            return redirect(url_for("SamePersonEvidence", token=token))
+        text = request.form.get("text", "")
+        photo_path = ""
+        upload = request.files.get("photo")
+        if upload and upload.filename:
+            ext = os.path.splitext(upload.filename)[1].lower()
+            if ext not in (".jpg", ".jpeg", ".png", ".heic", ".webp"):
+                flash("Send the photo as a JPEG, PNG, HEIC or WebP picture.")
+                return redirect(url_for("SamePersonEvidence", token=token))
+            folder = os.path.join(UPLOAD_DIR, "evidence", topic.id)
+            os.makedirs(folder, exist_ok=True)
+            photo_path = os.path.join(folder, f"{len(topic.evidence) + 1}{ext}")
+            upload.save(photo_path)
+        try:
+            with LOCK:
+                prev_len = len(house.event_log)
+                house.AddEvidence(topic.id, link["role"], link["participant_id"], text, photo_path, Now())
+                persistence.SaveTopic(conn, topic)
+                FlushNewEvents(prev_len)
+            flash("Thank you. It's on the Jury Conversation now, and the Jury has 2 more weeks to look.")
+        except MeetinghouseError as exc:
+            flash(str(exc))
+        return redirect(url_for("SamePersonEvidence", token=token))
+    mine = [e for e in topic.evidence if e["participant_id"] == link["participant_id"]]
+    return render_template("same_person_evidence.html", topic=topic, person=person, role=link["role"], mine=mine)
+
+
+@app.route("/evidence/<topic_id>/<int:number>")
+def EvidencePhoto(topic_id, number):
+    """A photo sent to a same-person Jury Conversation. Public, like the Conversation."""
+    topic = house.topics.get(topic_id)
+    if topic is None or not 1 <= number <= len(topic.evidence) or not topic.evidence[number - 1]["photo_path"]:
+        abort(404)
+    path = topic.evidence[number - 1]["photo_path"]
+    if not os.path.isfile(path):
         abort(404)
     return send_file(path)
 
@@ -1078,7 +1195,7 @@ def SubsectionView(name):
     topics.sort(key=lambda t: t.created_at, reverse=True)
     rows = []
     for topic in topics:
-        counts = house.EffectiveVoteCounts(topic, now) if topic.HasPoll() else None
+        counts = house.EffectiveVoteCounts(topic, now) if topic.HasPoll() and not topic.IsBallot() else None
         rows.append({"topic": topic, "counts": counts})
     return render_template(
         "subsection.html", subsection=subsection, rows=rows, rule=house.current_rules[subsection],
@@ -1116,23 +1233,27 @@ def NewTopic(name):
         proposed_change = None
         software_ref = None
 
+        ballot = {}
         if subsection is Subsection.RULES:
-            if request.form.get("kind") == "software":
-                software_ref = request.form.get("software_ref", "").strip().lower()
-                if not re.fullmatch(r"[0-9a-f]{40}", software_ref):
-                    flash("Give the full 40-character commit id from GitHub, so exactly that code is what gets approved.")
-                    return Form()
+            kind = request.form.get("kind")
+            if kind == "discussion":
                 if not title:
-                    flash("Give the software change a title.")
+                    flash("Give the Discussion a Title.")
                     return Form()
             else:
-                proposed_change, error = _ParseRuleChange(request.form)
+                proposed_change, software_ref, error = _ParseRulesQuestion(request.form)
                 if error:
                     flash(error)
                     return Form()
-                title = None  # the engine names it, e.g. "Change Forum Approval from 66.7% to 70%"
+                if software_ref and not title:
+                    flash("Give the software change a title.")
+                    return Form()
+                if proposed_change is not None:
+                    title = None  # the engine names it, e.g. "Change Forum Approval from 66.7% to 70%"
         elif subsection is Subsection.JURY:
             target_participant_id = request.form.get("target_participant_id") or None
+        elif poll_question:
+            ballot = _ParseBallotKind(request.form)
 
         try:
             with LOCK:
@@ -1148,6 +1269,7 @@ def NewTopic(name):
                     proposed_change=proposed_change,
                     software_ref=software_ref,
                     group=request.form.get("group") or "A" if subsection is not Subsection.RULES else "A",
+                    **ballot,
                 )
                 persistence.SaveTopic(conn, topic)
                 FlushNewEvents(prev_len)
@@ -1197,6 +1319,36 @@ def _SettingChoices():
     return choices
 
 
+def _ParseRulesQuestion(form):
+    """A Rules Question from a form: (setting change, software version, error)."""
+    if form.get("kind") == "software":
+        software_ref = form.get("software_ref", "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{40}", software_ref):
+            return None, None, "Give the full 40-character commit id from GitHub, so exactly that code is what gets approved."
+        return None, software_ref, None
+    change, error = _ParseRuleChange(form)
+    return change, None, error
+
+
+def _ParseBallotKind(form):
+    """How a Forum Pollster wants the Question answered, as CreateTopic/AttachQuestion arguments."""
+    kind = form.get("vote_kind") or meetinghouse.YES_NO
+    if kind == meetinghouse.YES_NO:
+        return {"vote_kind": kind}
+    choices = [line.strip() for line in form.get("choices", "").splitlines() if line.strip()]
+    return {"vote_kind": kind, "choices": choices, "seats": form.get("seats") or 1, "points": form.get("points") or None}
+
+
+def _BallotOrder(topic, participant_id):
+    """The choices in this Voter's own random order (the same each time they look),
+    so no choice gains by being listed first."""
+    import random
+
+    order = list(topic.choices)
+    random.Random(f"{topic.id}:{participant_id}").shuffle(order)
+    return order
+
+
 def _ParseRuleChange(form):
     """Read the chosen setting and new whole-percent value, e.g. "Forum:approval_fraction:63"."""
     try:
@@ -1242,12 +1394,13 @@ def TopicDetail(topic_id):
     entries = []
     for history in topic.votes.values():
         for record in history:
-            if not _Away(record.participant_id, now):
+            if not _Away(record.participant_id, now) and record.removed_by is None:
                 entries.append({"kind": "vote", "at": record.timestamp, "record": record})
     for post in topic.posts:
-        if not _Away(post.participant_id, now):
+        if not _Away(post.participant_id, now) and post.removed_by is None:
             entries.append({"kind": "post", "at": post.timestamp, "post": post})
     entries.sort(key=lambda e: e["at"])
+    voters = len(house.EffectiveVotes(topic, now)) if topic.HasPoll() else 0
 
     my_vote = topic.CurrentVote(member.id) if topic.HasPoll() and member else None
     can_act = member is not None and member.IsActive(now) and not topic.closed and house.InGroup(member.id, topic.group)
@@ -1262,6 +1415,16 @@ def TopicDetail(topic_id):
         entries=entries,
         my_vote=my_vote,
         counts=house.EffectiveVoteCounts(topic, now) if topic.HasPoll() else None,
+        voters=voters,
+        standing=house.BallotStanding(topic, now) if topic.HasPoll() and topic.IsBallot() else None,
+        ballot_order=_BallotOrder(topic, member.id if member else "") if topic.IsBallot() else [],
+        same_counts=house.SamePersonCounts(topic, now) if topic.same_as_id else None,
+        initiator_away=_Away(topic.author_id, now),
+        pollster_away=bool(topic.pollster_id) and _Away(topic.pollster_id, now),
+        first_selfie=_FirstSelfie(topic.target_participant_id) if topic.same_as_id else None,
+        previous_round=house.topics.get(topic.previous_round_id) if topic.previous_round_id else None,
+        settings=_SettingChoices() if topic.subsection is Subsection.RULES and not topic.HasPoll() else [],
+        form={},
         dismissed_count=house.DismissedCount(topic, now),
         contactors=house.EffectiveReaders(topic, now),
         now=now,
@@ -1284,18 +1447,30 @@ def CastVote(topic_id):
         return guard
     choice_raw = request.form.get("choice", "")
     comment = request.form.get("comment", "")
-    try:
-        choice = VoteChoice(choice_raw)
-    except ValueError:
-        flash("Choose Yes, Abstain, or No.")
-        return redirect(url_for("TopicDetail", topic_id=topic_id))
+    topic = house.topics.get(topic_id)
+    ballot = topic is not None and topic.IsBallot()
+    if not ballot:
+        try:
+            choice = VoteChoice(choice_raw)
+        except ValueError:
+            flash("Choose Yes, Abstain, or No.")
+            return redirect(url_for("TopicDetail", topic_id=topic_id))
 
     try:
         with LOCK:
             prev_len = len(house.event_log)
             topic = house.topics[topic_id]
             before = topic.RestartsLeft(g.participant.id, "votes")
-            house.CastVote(topic_id, g.participant.id, choice, comment, Now())
+            if ballot and topic.vote_kind == meetinghouse.RANKED:
+                ranking, error = _ParseRanking(request.form, topic)
+                if error:
+                    raise meetinghouse.InvalidTopic(error)
+                house.CastBallot(topic_id, g.participant.id, comment, Now(), ranking=ranking)
+            elif ballot:
+                given = {c: request.form.get(f"points_{i}", "").strip() for i, c in enumerate(topic.choices)}
+                house.CastBallot(topic_id, g.participant.id, comment, Now(), points={c: v or 0 for c, v in given.items()})
+            else:
+                house.CastVote(topic_id, g.participant.id, choice, comment, Now())
             persistence.SaveTopic(conn, topic)
             FlushNewEvents(prev_len)
         left = topic.RestartsLeft(g.participant.id, "votes")
@@ -1308,6 +1483,23 @@ def CastVote(topic_id):
     except (MeetinghouseError, KeyError) as exc:
         flash(str(exc) if isinstance(exc, MeetinghouseError) else "No such Conversation.")
     return redirect(url_for("TopicDetail", topic_id=topic_id))
+
+
+def _ParseRanking(form, topic):
+    """Read "rank_<i>" fields (1st, 2nd, …; blank = not rated) into choices, most preferred first."""
+    rated = []
+    for i, choice in enumerate(topic.choices):
+        raw = form.get(f"rank_{i}", "").strip()
+        if not raw:
+            continue
+        try:
+            rated.append((int(raw), choice))
+        except ValueError:
+            return None, "Rate choices with 1st, 2nd, 3rd and so on."
+    ranks = [r for r, _ in rated]
+    if len(set(ranks)) != len(ranks):
+        return None, "Give each place (1st, 2nd, …) to only one choice."
+    return [choice for _, choice in sorted(rated)], None
 
 
 @app.route("/topic/<topic_id>/post", methods=["POST"])
@@ -1345,7 +1537,15 @@ def AttachQuestion(topic_id):
         with LOCK:
             prev_len = len(house.event_log)
             topic = house.topics[topic_id]
-            house.AttachQuestion(topic_id, g.participant.id, request.form.get("question", ""), Now())
+            if topic.subsection is Subsection.RULES:
+                change, software_ref, error = _ParseRulesQuestion(request.form)
+                if error:
+                    raise meetinghouse.InvalidTopic(error)
+                house.AttachRulesQuestion(topic_id, g.participant.id, Now(), proposed_change=change, software_ref=software_ref)
+            else:
+                house.AttachQuestion(
+                    topic_id, g.participant.id, request.form.get("question", ""), Now(), **_ParseBallotKind(request.form)
+                )
             persistence.SaveTopic(conn, topic)
             FlushNewEvents(prev_len)
         flash(
@@ -1401,9 +1601,69 @@ def CurrentRules():
 
 @app.route("/archive")
 def Archive():
+    """Search the record. Besides words, three searches made for the Meetinghouse:
+    the Members of a group, how Members answered one Question, and everything one
+    Member has done (Conversations started, Questions attached, Votes, Comments)."""
+    now = Now()
     query = request.args.get("q", "").strip()
     results = house.SearchArchive(query) if query else []
-    return render_template("archive.html", query=query, results=results)
+    members = [
+        p for p in house.participants.values()
+        if not p.HasLeft() and security.IsActivated(conn, p.id)
+    ]
+    members.sort(key=lambda p: (p.name.split()[-1].lower() if p.name.split() else "", p.name.lower()))
+
+    group = request.args.get("group", "").strip().upper()
+    group_members = None
+    if group:
+        group_members = [p for p in members if house.InGroup(p.id, group)]
+
+    with_questions = sorted(
+        (t for t in house.topics.values() if t.HasPoll() and not t.IsBallot()),
+        key=lambda t: t.created_at, reverse=True,
+    )
+    vote_topic = house.topics.get(request.args.get("topic", ""))
+    answer = request.args.get("answer", "")
+    answered = None
+    if vote_topic is not None and vote_topic.HasPoll():
+        answered = []
+        for pid in vote_topic.votes:
+            record = vote_topic.CurrentVote(pid)
+            if record is None or record.choice is None or _Away(pid, now):
+                continue
+            if not answer or record.choice.value == answer:
+                answered.append(record)
+        answered.sort(key=lambda r: participant_sort_name(r.participant_id))
+
+    person = house.participants.get(request.args.get("member", ""))
+    record = None
+    if person is not None:
+        record = {"started": [], "pollster": [], "votes": [], "comments": []}
+        for topic in sorted(house.topics.values(), key=lambda t: t.created_at):
+            if topic.author_id == person.id:
+                record["started"].append(topic)
+            if topic.pollster_id == person.id and topic.author_id != person.id:
+                record["pollster"].append(topic)
+            vote = topic.CurrentVote(person.id)
+            if vote is not None:
+                record["votes"].append((topic, vote))
+            for post in topic.posts:
+                if post.participant_id == person.id and post.removed_by is None:
+                    record["comments"].append((topic, post))
+        if _Away(person.id, now):
+            record = {"away": True}
+    return render_template(
+        "archive.html", query=query, results=results,
+        groups=sorted(groups.Groups(house)), group=group, group_members=group_members,
+        with_questions=with_questions, vote_topic=vote_topic, answer=answer, answered=answered,
+        members=members, person=person, record=record,
+    )
+
+
+def participant_sort_name(participant_id):
+    person = house.participants.get(participant_id)
+    name = person.name if person else ""
+    return (name.split()[-1].lower() if name.split() else "", name.lower())
 
 
 # --- Meetinghouse's own duplicate-face check ------------------------------------

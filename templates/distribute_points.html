@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Distribute the Points — Meetinghouse{% endblock %}
+{% block content %}
+<div class="explainer">
+<h1>Distribute the Points</h1>
+<p>In a Distribute the Points Vote, each Voter gives out points among the choices, however they like. There is no winner:
+  the totals are information. It suits a budget, or any question of “how much of each?” A Forum Pollster can choose it for their Question.</p>
+
+<div class="card">
+  <h2>Voting</h2>
+  <ul>
+    <li>The Pollster lists the choices and sets how many points each Voter has to give.</li>
+    <li>You give up to that many points among the choices: all to one, or spread out. The boxes start empty, so nobody is nudged toward a choice.</li>
+    <li>As with every Vote, your ballot carries a written reason, and you can Vote again until the Question closes; your latest ballot is the one that counts.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2>The result</h2>
+  <ul>
+    <li>Each choice's total points, added up from every ballot.</li>
+    <li>The <a href="{{ url_for('Words') }}#threshold">Threshold</a> applies: if too few Contacters Vote, the Question fails. There is no Approval.</li>
+  </ul>
+  <div class="example">
+    <p><strong>An example.</strong> The Pollster asks how to spend this year's donations, with 10 points per Voter, among the hosting bill, a new
+      map, and printing. One Voter gives 10 to the hosting bill; another gives 4, 3 and 3. The totals show the Meeting's sense of what matters most.</p>
+  </div>
+</div>
+<p><a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a>, the other kind of Forum ballot · <a href="{{ url_for('Design') }}">How Meetinghouse works</a></p>
+</div>
+{% endblock %}

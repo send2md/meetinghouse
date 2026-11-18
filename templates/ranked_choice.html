@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Ranked Choice — Meetinghouse{% endblock %}
+{% block content %}
+<div class="explainer">
+<h1>Ranked Choice</h1>
+<p>In a Ranked Choice Vote, each Voter rates the choices in order: 1st, 2nd, 3rd and so on. It is how Meetinghouse chooses
+  its <a href="{{ url_for('StewardsPage') }}">Stewards</a> and how a group decides how to split, and a Forum Pollster can choose it
+  for their Question.</p>
+
+<div class="card">
+  <h2>Voting</h2>
+  <ul>
+    <li>Rate the choices you care about: 1st, 2nd, 3rd and so on. You don't have to rate them all.</li>
+    <li>Everyone sees the choices in a different order, so no choice gains by being listed first.</li>
+    <li>As with every Vote, your ballot carries a written reason, and you can Vote again until the Question closes; your latest ballot is the one that counts.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2>Counting</h2>
+  <ol>
+    <li>Each ballot counts for the choice it rates 1st.</li>
+    <li>The choice with the fewest ballots is dropped. Each ballot that was counting for it now counts for its next choice still in the running.</li>
+    <li>This repeats until only the winners are left: one, or as many as the Pollster said would win.</li>
+    <li>A ballot that rated only some of the choices stops counting once all of them are dropped.</li>
+  </ol>
+  <div class="example">
+    <p><strong>An example.</strong> 10 Members Vote on where to hold a gathering: the Library, the Park or the Hall.</p>
+    <p>First count: Library 4, Hall 4, Park 2. The Park has the fewest, so it is dropped. Both Park ballots rated the Hall next: now Hall 6, Library 4.</p>
+    <p>One winner is wanted, so the Library is dropped too. Of its 4 ballots, 2 rated the Hall next and 2 rated nothing else, so they stop counting.
+      At the end the Hall has 8 of the 10 ballots: 80%. In the Forum, that is more than the Approval, so the Hall wins.</p>
+  </div>
+</div>
+
+<div class="card">
+  <h2>When it passes</h2>
+  <ul>
+    <li><strong>In the Forum</strong>, the winners pass only if, at the end, the ballots counting for them make up at least the Forum's
+      <a href="{{ url_for('Words') }}#approval">Approval</a> (now {{ forum_approval|pct }}) of all the ballots. With more than one winner, their ballots are added together.
+      Otherwise the Question fails, as a Yes-Abstain-No Question can. The <a href="{{ url_for('Words') }}#threshold">Threshold</a> applies as usual.</li>
+    <li><strong>Steward and split Votes</strong> must end with an answer, so they have no Threshold and no Approval: the choice still standing at the end wins.</li>
+  </ul>
+</div>
+<p><a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a>, the other kind of Forum ballot · <a href="{{ url_for('Design') }}">How Meetinghouse works</a></p>
+</div>
+{% endblock %}

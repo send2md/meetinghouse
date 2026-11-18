@@ -12,7 +12,7 @@ The site runs each Steward Vote by itself:
 2. Volunteering stays open 3 weeks. Any current Member who has never been a
    Steward can put their name forward, and withdraw until the Vote begins.
 3. Then it depends on how many stood:
-   - more than there are seats: the rate-the-choices Vote (ranked.py). No
+   - more than there are seats: the Ranked Choice Vote (ranked.py). No
      Threshold, so a Steward is always chosen.
    - at least one, but no more than there are seats: a Yes-or-No Vote on each
      volunteer, with the Rules Committee's Threshold and Approval. Seats still
@@ -205,7 +205,7 @@ def Comments(conn, election_id):
     return [dict(r, at=_Time(r["at"])) for r in rows]
 
 
-def Contactors(conn, election_id):
+def Contacters(conn, election_id):
     return [r[0] for r in conn.execute("SELECT participant_id FROM steward_contactors WHERE election_id = ?", (election_id,))]
 
 
@@ -313,7 +313,7 @@ def Withdraw(conn, election_id, participant_id, now):
 
 
 def Touch(house, conn, election_id, participant_id, now):
-    """A current Member opened this Steward Vote's page: they're one of its Contactors."""
+    """A current Member opened this Steward Vote's page: they're one of its Contacters."""
     election = Election(conn, election_id)
     if election is None or election["phase"] == "closed" or not _IsMember(house, conn, participant_id, now):
         return
@@ -343,7 +343,7 @@ def AddComment(house, conn, election_id, participant_id, text, now):
 
 def CastBallot(house, conn, election_id, participant_id, reason, now, ranking=None, approvals=None):
     """Record (or replace) a Member's ballot. `ranking`: volunteer ids, 1st
-    first (rate-the-choices). `approvals`: {volunteer id: "Yes" or "No"} (Yes-or-No)."""
+    first (Ranked Choice). `approvals`: {volunteer id: "Yes" or "No"} (Yes-or-No)."""
     election = Election(conn, election_id)
     if election is None or election["phase"] not in ("rating", "yesno"):
         raise StewardError("This Steward Vote isn't taking ballots now.")
@@ -457,7 +457,7 @@ def _EndVolunteering(house, conn, election, now):
 
 def YesNoTally(house, conn, election, now):
     """For a Yes-or-No Steward Vote: each volunteer's Yes, No, and whether they pass."""
-    contactors = [pid for pid in Contactors(conn, election["id"]) if _IsMember(house, conn, pid, now)]
+    contactors = [pid for pid in Contacters(conn, election["id"]) if _IsMember(house, conn, pid, now)]
     ballots = [b for b in Ballots(conn, election["id"]) if _IsMember(house, conn, b["participant_id"], now)]
     tally = {}
     for v in Volunteers(conn, election["id"]):
