@@ -155,13 +155,13 @@ def Seed(db_path, upload_dir, now=None):
     # 5. Open in the Rules Committee: a small change to the Forum Approval.
     rules = house.CreateTopic(
         people["thomas"], Subsection.RULES, None, Ago(6),
-        description="Two Forum Questions failed this year with 64% in favor. A slightly lower bar would have let those pass.",
-        proposed_change=RuleChange(Subsection.FORUM, "approval_fraction", 0.64),
+        description="Two Forum Questions failed this year with 65% in favor. A slightly lower bar would have let those pass.",
+        proposed_change=RuleChange(Subsection.FORUM, "approval_fraction", 0.65),
     )
     Comment(rules, "ruth", "I'd rather we talk until more of us agree. Two-thirds is a Quaker kind of number.", Ago(5))
     Vote(rules, "thomas", yes, "It's a small step, and we can always step back.", Ago(6))
     Vote(rules, "ruth", no, "Keep 66.7%. Discussion should do the work, not a lower bar.", Ago(5))
-    Vote(rules, "marcus", yes, "64% is still a clear majority.", Ago(4))
+    Vote(rules, "marcus", yes, "65% is still a clear majority.", Ago(4))
 
     # 6. Open, answered by Ranked Choice: where to hold the summer picnic.
     picnic = house.CreateTopic(

@@ -16,8 +16,8 @@
       </optgroup>
     {% endfor %}
   </select>
-  <p class="muted">Each Vote can move a setting by at most 5% of its current value, and always by at least 1 point,
-    in whole percentages. Every setting stays between 9% and 100%. Minimum Life and Seasoning Time can't be changed.
+  <p class="muted">Each Vote can move a setting by at most 5% of its current value, or 5% of what is left up to 100%,
+    whichever is smaller, in tenths of a percent. Minimum Life and Seasoning Time can't be changed.
     See <a href="{{ url_for('CurrentRules') }}">the current Rules</a>.</p>
 </fieldset>
 

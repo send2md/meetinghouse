@@ -126,30 +126,30 @@ def test_comments_keep_paragraphs_and_flag_repeats(client):
     assert "It's posted, but it won't keep the Conversation open." in again
 
 
-def test_rules_form_offers_only_the_allowed_whole_percentages(client):
+def test_rules_form_offers_only_the_allowed_tenths(client):
     test_client, app_module = client
     _Setup(test_client, app_module)
     form = _Text(test_client.get("/topic/new/rules"))
-    for percent in range(63, 71):
+    for percent in ("65", "65.1", "66", "68.3"):
         assert f'value="Forum:approval_fraction:{percent}"' in form
-    assert 'value="Forum:approval_fraction:62"' not in form and 'value="Forum:approval_fraction:71"' not in form
-    assert 'value="Forum:voter_fraction:24"' in form and 'value="Forum:voter_fraction:26"' in form
-    assert 'value="Forum:voter_fraction:23"' not in form
+    assert 'value="Forum:approval_fraction:64.9"' not in form and 'value="Forum:approval_fraction:68.4"' not in form
+    assert 'value="Forum:voter_fraction:23.8"' in form and 'value="Forum:voter_fraction:26.2"' in form
+    assert 'value="Forum:voter_fraction:23.7"' not in form
 
     too_far = test_client.post("/topic/new/rules", data={"kind": "setting", "change": "Forum:approval_fraction:80"})
-    assert "can propose 63% to 70%" in _Text(too_far)
-    ok = test_client.post("/topic/new/rules", data={"kind": "setting", "change": "Forum:approval_fraction:70"})
+    assert "can propose 65% to 68.3%" in _Text(too_far)
+    ok = test_client.post("/topic/new/rules", data={"kind": "setting", "change": "Forum:approval_fraction:68.3"})
     assert ok.status_code == 302
     page = _Text(test_client.get(ok.headers["Location"]))
-    assert "Change Forum Approval from 66.7% to 70%" in page and "Adopt this change?" in page
+    assert "Change Forum Approval from 66.7% to 68.3%" in page and "Adopt this change?" in page
     assert '<option value="Abstain"' not in page
-    dup = _Text(test_client.post("/topic/new/rules", data={"kind": "setting", "change": "Forum:approval_fraction:64"}))
+    dup = _Text(test_client.post("/topic/new/rules", data={"kind": "setting", "change": "Forum:approval_fraction:66"}))
     assert "already an open Conversation about Forum Approval" in dup
     assert ok.headers["Location"] in dup
     rules_page = _Text(test_client.get("/current-rules"))
-    assert "Change Forum Approval from 66.7% to 70%" in rules_page
-    assert "63% to 70%" in rules_page and "24% to 26%" in rules_page
-    assert "between 9% and 100%" in rules_page
+    assert "Change Forum Approval from 66.7% to 68.3%" in rules_page
+    assert "65% to 68.3%" in rules_page and "23.8% to 26.2%" in rules_page
+    assert "never reach them" in rules_page
 
 
 def test_software_change_needs_a_full_commit_id(client):

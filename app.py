@@ -1313,7 +1313,7 @@ def _SettingChoices():
                     "key": f"{subsection.value}:{setting}",
                     "label": f"{subsection.value} {label}",
                     "current": current,
-                    "options": [{"percent": round(v * 100)} for v in AllowedValues(current, low, high)],
+                    "options": [{"percent": f"{v * 100:.1f}".removesuffix(".0")} for v in AllowedValues(current, low, high)],
                 }
             )
     return choices
@@ -1350,11 +1350,11 @@ def _BallotOrder(topic, participant_id):
 
 
 def _ParseRuleChange(form):
-    """Read the chosen setting and new whole-percent value, e.g. "Forum:approval_fraction:63"."""
+    """Read the chosen setting and new value in percent, e.g. "Forum:approval_fraction:65.1"."""
     try:
         subsection_name, setting, percent = form.get("change", "").split(":")
         subsection = Subsection(subsection_name)
-        value = int(percent) / 100
+        value = round(float(percent) * 10) / 1000
     except ValueError:
         return None, "Choose which setting this Conversation changes, and its new value."
     if setting not in SETTING_NAMES:

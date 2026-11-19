@@ -40,8 +40,9 @@ and `approval_fraction` the Approval.
   voted). A paused Member (yearly check lapsed) is not a Contacter and
   their Votes don't count until they return; then all of it comes back.
 * A Rules Conversation changes ONE setting (Threshold or Approval) of
-  one Committee, by at most 5% of its current value (always at least
-  1 point), in whole percentages, never below 9% or above 100%; only
+  one Committee, by at most 5% of its current value or 5% of what is
+  left up to 100%, whichever is smaller, in tenths of a percent (always
+  at least 0.1 point), so it nears 0% or 100% but never reaches them; only
   one open Conversation per setting at a time. Seasoning Time and
   Minimum Life are fixed. A Rules Conversation may instead approve a
   software change.
@@ -102,15 +103,16 @@ RESTART_LIMIT = 5
 NEAR_IDENTICAL_RATIO = 0.9
 
 # A Rules Conversation may move a setting by at most this share of its
-# current value (5%), and always by at least one whole point.
+# current value, or of what is left up to 100%, whichever is smaller.
 RULE_STEP = 0.05
 
 # The settings a Rules Conversation may change, and their names.
 SETTING_NAMES = {"voter_fraction": "Threshold", "approval_fraction": "Approval"}
 
-# Every setting, in every Committee, stays within these limits.
-SETTING_MIN = 0.09
-SETTING_MAX = 1.0
+# Settings move in tenths of a percent, at least one tenth per Vote, and
+# never reach 0% or 100%: the step shrinks as a number nears either end.
+SETTING_MIN = 0.001
+SETTING_MAX = 0.999
 SETTING_LIMITS = {
     (subsection, setting): (SETTING_MIN, SETTING_MAX)
     for subsection in Subsection
@@ -118,27 +120,26 @@ SETTING_LIMITS = {
 }
 
 
-def _RoundHalfUp(x):
-    return int(math.floor(x + 0.5))
+def StepSize(current):
+    """How far one Vote may move a setting at `current` (a fraction), as a fraction:
+    5% of it or 5% of what is left up to 100%, whichever is smaller, and at least 0.1 point."""
+    return max(0.001, min(RULE_STEP * current, RULE_STEP * (1 - current)))
 
 
 def AllowedRange(current, low=SETTING_MIN, high=SETTING_MAX):
-    """The whole percentages a setting at `current` may move to, as (lowest, highest).
-
-    At most 5% of the current value either way, rounded to whole
-    percentages, but always at least 1 point, and never past the limits.
-    66.7% gives (63, 70); 25% gives (24, 26); 9% gives (9, 10).
-    """
-    now = current * 100
-    down = min(_RoundHalfUp(now * (1 - RULE_STEP)), math.floor(now - 1 + _EPSILON))
-    up = max(_RoundHalfUp(now * (1 + RULE_STEP)), math.ceil(now + 1 - _EPSILON))
-    return max(down, _RoundHalfUp(low * 100)), min(up, _RoundHalfUp(high * 100))
+    """The lowest and highest values, in percent to one decimal place, that one Vote
+    may move a setting at `current` to. 66.7% gives (65.1, 68.3); 25% gives (23.8, 26.2)."""
+    step = StepSize(current)
+    down = math.ceil(round((current - step) * 1000, 6)) / 10
+    up = math.floor(round((current + step) * 1000, 6)) / 10
+    return max(down, round(low * 100, 1)), min(up, round(high * 100, 1))
 
 
 def AllowedValues(current, low=SETTING_MIN, high=SETTING_MAX):
-    """Every whole percentage a setting at `current` may change to, as fractions."""
+    """Every tenth of a percent a setting at `current` may change to, as fractions."""
     lo, hi = AllowedRange(current, low, high)
-    return [p / 100 for p in range(lo, hi + 1) if abs(p / 100 - current) > _EPSILON]
+    tenths = range(round(lo * 10), round(hi * 10) + 1)
+    return [t / 1000 for t in tenths if abs(t / 1000 - current) > 1e-9]
 
 _EPSILON = 1e-9
 
@@ -630,16 +631,17 @@ class Meetinghouse:
         current = getattr(self.current_rules[change.subsection], change.setting)
         name = change.Describe()
         if not low - _EPSILON <= change.value <= high + _EPSILON:
-            raise InvalidRuleChange(f"{name} must stay between {Percent(low)} and {Percent(high)}.")
-        if abs(change.value * 100 - round(change.value * 100)) > 1e-6:
-            raise InvalidRuleChange(f"{name} is changed in whole percentages, such as 63% or 64%.")
+            raise InvalidRuleChange(f"{name} can come close to 0% or 100%, but never reach them.")
+        if abs(change.value * 1000 - round(change.value * 1000)) > 1e-6:
+            raise InvalidRuleChange(f"{name} is changed in tenths of a percent, such as 65.1% or 68.3%.")
         if abs(change.value - current) < _EPSILON:
             raise InvalidRuleChange(f"{name} is already {Percent(current)}.")
         lo, hi = AllowedRange(current, low, high)
         if not lo - 1e-6 <= change.value * 100 <= hi + 1e-6:
             raise InvalidRuleChange(
-                f"{name} can change by at most 5% of its value at a time: it is {Percent(current)} now, "
-                f"so this Conversation can propose {lo}% to {hi}%."
+                f"{name} can change by at most 5% of its value, or 5% of what is left up to 100%, "
+                f"whichever is smaller, at a time: it is {Percent(current)} now, "
+                f"so this Conversation can propose {lo:g}% to {hi:g}%."
             )
 
     def OpenRulesTopicFor(self, subsection, setting):

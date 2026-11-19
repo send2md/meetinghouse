@@ -162,9 +162,9 @@ def test_passed_rule_change_only_affects_future_topics():
 
     rules_topic = house.CreateTopic(
         author.id, Subsection.RULES, None, START,
-        proposed_change=RuleChange(Subsection.FORUM, "approval_fraction", 0.70),
+        proposed_change=RuleChange(Subsection.FORUM, "approval_fraction", 0.68),
     )
-    assert rules_topic.title == "Change Forum Approval from 66.7% to 70%"
+    assert rules_topic.title == "Change Forum Approval from 66.7% to 68%"
     old_forum_topic = house.CreateTopic(
         author.id, Subsection.FORUM, "Old regime topic", START, poll_question="Approve?"
     )
@@ -175,12 +175,12 @@ def test_passed_rule_change_only_affects_future_topics():
     close_time = START + Days(21) + Days(14) + dt.timedelta(hours=1)
     house.Tick(close_time)
     assert rules_topic.closed and rules_topic.result is PollResult.PASSED
-    assert house.current_rules[Subsection.FORUM].approval_fraction == 0.70
+    assert house.current_rules[Subsection.FORUM].approval_fraction == 0.68
 
     new_forum_topic = house.CreateTopic(
         author.id, Subsection.FORUM, "New regime topic", close_time, poll_question="Approve?"
     )
-    assert new_forum_topic.rules.approval_fraction == 0.70
+    assert new_forum_topic.rules.approval_fraction == 0.68
     assert abs(old_forum_topic.rules.approval_fraction - 2 / 3) < 1e-9
 
 
@@ -343,13 +343,13 @@ def test_rule_changes_are_one_small_step_within_limits():
     def Propose(subsection, setting, value):
         return house.CreateTopic(pid, Subsection.RULES, None, START, proposed_change=RuleChange(subsection, setting, value))
 
-    house.current_rules[Subsection.RULES] = dataclasses.replace(house.current_rules[Subsection.RULES], voter_fraction=0.09)
+    house.current_rules[Subsection.RULES] = dataclasses.replace(house.current_rules[Subsection.RULES], voter_fraction=0.999)
     for subsection, setting, value, words in [
-        (Subsection.FORUM, "approval_fraction", 0.62, "can propose 63% to 70%"),  # 66.7%: 5% of it is 3.3 points
-        (Subsection.FORUM, "approval_fraction", 0.71, "can propose 63% to 70%"),
-        (Subsection.FORUM, "voter_fraction", 0.23, "can propose 24% to 26%"),
-        (Subsection.FORUM, "approval_fraction", 0.655, "whole percentages"),
-        (Subsection.RULES, "voter_fraction", 0.08, "between 9% and 100%"),
+        (Subsection.FORUM, "approval_fraction", 0.649, "can propose 65% to 68.3%"),  # 66.7%: 5% of what's left is 1.7 points
+        (Subsection.FORUM, "approval_fraction", 0.684, "can propose 65% to 68.3%"),
+        (Subsection.FORUM, "voter_fraction", 0.237, "can propose 23.8% to 26.2%"),
+        (Subsection.FORUM, "approval_fraction", 0.6555, "tenths of a percent"),
+        (Subsection.RULES, "voter_fraction", 1.0, "never reach"),
         (Subsection.RULES, "approval_fraction", 0.51, "already 51%"),
         (Subsection.FORUM, "quiet_time", 0.5, "fixed"),
     ]:
@@ -359,8 +359,8 @@ def test_rule_changes_are_one_small_step_within_limits():
         except InvalidRuleChange as exc:
             assert words in str(exc), str(exc)
 
-    Propose(Subsection.FORUM, "approval_fraction", 0.63)
-    Propose(Subsection.RULES, "voter_fraction", 0.10)  # at 9%, a whole point is allowed even though 5% is less
+    Propose(Subsection.FORUM, "approval_fraction", 0.651)
+    Propose(Subsection.RULES, "voter_fraction", 0.998)  # near 100% a Vote can still move it a tenth
     first = Propose(Subsection.JURY, "approval_fraction", 0.21)
     try:
         Propose(Subsection.JURY, "approval_fraction", 0.19)
@@ -507,10 +507,11 @@ if __name__ == "__main__":
 
 
 def test_allowed_range_matches_the_design_examples():
-    assert AllowedRange(0.667) == (63, 70)
-    assert AllowedRange(0.25) == (24, 26)
-    assert AllowedRange(0.09) == (9, 10)  # never below 9%, but can still move up a point
-    assert AllowedRange(1.0) == (95, 100)  # never above 100%
+    assert AllowedRange(2 / 3) == (65.0, 68.3)  # 5% of what's left (33.3) is smaller than 5% of 66.7
+    assert AllowedRange(0.25) == (23.8, 26.2)
+    assert AllowedRange(0.5) == (47.5, 52.5)
+    assert AllowedRange(0.999) == (99.8, 99.9)  # nears 100% but never reaches it
+    assert AllowedRange(0.001) == (0.1, 0.2)
 
 
 def test_question_attached_later_starts_minimum_life_then():

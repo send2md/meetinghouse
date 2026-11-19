@@ -29,14 +29,14 @@
     <tr>
       <td>{{ row.subsection.value }} {{ row.label }}</td>
       <td><strong>{{ row.current|pct }}</strong></td>
-      <td>{{ row.step_low }}% to {{ row.step_high }}%</td>
+      <td>{{ '%g' % row.step_low }}% to {{ '%g' % row.step_high }}%</td>
       <td>{{ row.last_changed|day if row.last_changed else "never" }}</td>
       <td>{% if row.open_topic %}<a href="{{ url_for('TopicDetail', topic_id=row.open_topic.id) }}">{{ row.open_topic.title }}</a>{% else %}<span class="muted">none</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>
-  <p class="muted">Each Vote can move a number by at most 5% of its current value, and always by at least 1 point, in whole
-    percentages. Every Threshold and Approval always stays between 9% and 100%.</p>
+  <p class="muted">Each Vote can move a number by at most 5% of its current value, or 5% of what is left up to 100%,
+    whichever is smaller, in tenths of a percent. So a number can come closer and closer to 0% or 100%, but never reach them.</p>
   <p class="muted">Contacters are the Members who have touched a Conversation: opened it, posted a Comment or Voted.
     Threshold = Voters ÷ Contacters. Approval = Votes in favor ÷ all Votes; in the Forum Committee, Abstain counts in favor.</p>
 </div>
