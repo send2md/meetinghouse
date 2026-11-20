@@ -158,13 +158,23 @@
 
 <div class="card" id="discussion">
   <h3>Discussion</h3>
-  {% if not entries %}<p class="muted">No Comments yet.</p>{% endif %}
+  {% if earlier or search or entries|length >= page_size %}
+  <form method="get" action="{{ url_for('TopicDetail', topic_id=topic.id) }}#discussion" class="search-in">
+    <input type="search" name="search" value="{{ search }}" placeholder="Search this Conversation's Comments and reasons" aria-label="Search this Conversation">
+    <input type="submit" class="secondary" value="Search">
+    {% if search %}<a href="{{ url_for('TopicDetail', topic_id=topic.id) }}#discussion">Show everything</a>{% endif %}
+  </form>
+  {% endif %}
+  {% if new_count and last_seen %}<p class="muted"><span class="badge new">NEW</span> {{ new_count }} since you last looked, {{ last_seen|fmt }}.</p>{% endif %}
+  {% if earlier %}<p><a href="{{ url_for('TopicDetail', topic_id=topic.id, show=shown + page_size, search=search or None) }}#discussion">Show {{ [earlier, page_size]|min }} earlier</a>
+    <span class="muted">({{ earlier }} earlier in all)</span></p>{% endif %}
+  {% if not entries %}<p class="muted">{% if search %}Nothing here matches “{{ search }}”.{% else %}No Comments yet.{% endif %}</p>{% endif %}
   {% for e in entries %}
     {% if e.kind == "vote" %}
       {% set c = e.record %}
       <div class="comment">
         <div class="meta">
-          {{ participant_name(c.participant_id) }} · Voted
+          {% if e.new %}<span class="badge new">NEW</span> {% endif %}{{ participant_name(c.participant_id) }} · Voted
           {% if c.ranking %}<span class="badge abstain">{% for x in c.ranking %}{{ loop.index }}. {{ x }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
           {% elif c.points %}<span class="badge abstain">{% for x, n in c.points.items() %}{{ x }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
           {% else %}<span class="badge {{ c.choice.value|lower }}">{{ cl(c.choice) }}</span>{% endif %}
@@ -178,7 +188,7 @@
       {% set p = e.post %}
       <div class="comment">
         <div class="meta">
-          {{ participant_name(p.participant_id) }} · {{ p.timestamp|fmt }}
+          {% if e.new %}<span class="badge new">NEW</span> {% endif %}{{ participant_name(p.participant_id) }} · {{ p.timestamp|fmt }}
           {% if p.near_identical_to %}<span class="badge revoked">repeats {{ p.near_identical_to|day }}</span>{% endif %}
         </div>
         <div class="prewrap">{{ p.text }}</div>
@@ -228,6 +238,17 @@
     <span class="badge no">No {{ counts[VoteChoice.NO] }}</span>
     {% if dismissed_count %}<span class="badge dismissed">Dismissed {{ dismissed_count }}</span>{% endif %}
   </p>
+  {% endif %}
+  {% if reasons %}
+  <div class="reasons">
+    <h4>Reasons, by answer</h4>
+    {% for g in reasons %}
+      <p><strong>{{ g.answer }}{% if topic.vote_kind == 'ranked' %} rated 1st{% endif %}</strong> — {{ g.count }} Voter{{ 's' if g.count != 1 }}.
+        {% if g.count > g.shown|length %}<span class="muted">A few, chosen at random each time:</span>
+          <a href="{{ url_for('TopicDetail', topic_id=topic.id, answer=g.answer) }}#votes">Show all {{ g.count }}</a>{% endif %}</p>
+      <ul>{% for r in g.shown %}<li><span class="muted">{{ participant_name(r.participant_id) }}:</span> {{ r.comment }}</li>{% endfor %}</ul>
+    {% endfor %}
+  </div>
   {% endif %}
   {% if not topic.closed and contactors|length > voters %}
   <p class="muted">{{ contactors|length - voters }} Contacter{{ 's have' if contactors|length - voters != 1 else ' has' }} opened this Conversation without Voting.</p>

@@ -92,6 +92,13 @@ CREATE TABLE IF NOT EXISTS topics (
     last_activity_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS topic_visits (
+    participant_id TEXT NOT NULL,
+    topic_id TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (participant_id, topic_id)
+);
+
 CREATE TABLE IF NOT EXISTS member_groups (
     participant_id TEXT PRIMARY KEY,
     group_name TEXT NOT NULL
@@ -620,6 +627,21 @@ def SetCredentials(conn, participant_id: str, username: str, password_hash: str)
 
 def GetCredentialsByUsername(conn, username: str) -> Optional[sqlite3.Row]:
     return conn.execute("SELECT * FROM credentials WHERE username = ?", (username,)).fetchone()
+
+
+def NoteVisit(conn, participant_id, topic_id, now):
+    """Record that a Member is looking at a Conversation now; return when they last
+    looked before, or None the first time (so the page can mark what's new)."""
+    row = conn.execute(
+        "SELECT seen_at FROM topic_visits WHERE participant_id = ? AND topic_id = ?", (participant_id, topic_id)
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO topic_visits (participant_id, topic_id, seen_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(participant_id, topic_id) DO UPDATE SET seen_at = excluded.seen_at",
+        (participant_id, topic_id, _Iso(now)),
+    )
+    conn.commit()
+    return _ParseDateTime(row["seen_at"]) if row else None
 
 
 def SetMemberGroup(conn, participant_id, group):

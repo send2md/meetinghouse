@@ -271,3 +271,35 @@ def test_archive_searches(client):
     assert "1 Member answered Yes" in page and "Blue is calm." in page and "Too cold." not in page
     page = _Text(test_client.get(f"/archive?member={bob}"))
     assert "Conversations Bob Roe started (1)" in page and "I like the sky." in page and "Blue is calm." in page
+
+
+def test_a_big_conversation_pages_searches_marks_new_and_samples_reasons(client):
+    test_client, app_module = client
+    jane, jane_device = Join(test_client, app_module, "janedoe", "Jane Doe")
+    resp = test_client.post("/topic/new/forum", data={"title": "Paint the hall", "poll_question": "Blue?"})
+    topic_id = resp.headers["Location"].rsplit("/", 1)[-1]
+    house = app_module.house
+    topic = house.topics[topic_id]
+    start = topic.created_at
+    voters = []
+    for i in range(30):
+        p = house.RegisterParticipant(f"Voter {i}")
+        p.SignForm(signed_date=start.date())
+        voters.append(p)
+        when = start - dt.timedelta(minutes=60 - i)  # all before Jane first looks
+        house.AddPost(topic_id, p.id, f"Comment number {i}", when)
+        house.CastVote(topic_id, p.id, VoteChoice.YES if i % 3 else VoteChoice.NO, f"Reason {i}", when)
+    page = _Text(test_client.get(f"/topic/{topic_id}"))
+    assert "Comment number 29" in page and "Comment number 5" not in page  # the newest 25 of 60
+    assert "Show 25 earlier" in page and "35 earlier in all" in page
+    assert "Reasons, by answer" in page and "Show all 20" in page
+    page = _Text(test_client.get(f"/topic/{topic_id}?show=50"))
+    assert "Comment number 5" in page
+    page = _Text(test_client.get(f"/topic/{topic_id}?search=number 7"))
+    assert "Comment number 7" in page and "Comment number 8" not in page
+    page = _Text(test_client.get(f"/topic/{topic_id}?answer=Yes"))
+    assert all(f"Reason {i}" in page for i in range(30) if i % 3)
+    # Jane looked a moment ago; a new Comment is marked NEW next time.
+    house.AddPost(topic_id, voters[0].id, "Something new.", app_module.Now() + dt.timedelta(seconds=5))
+    page = _Text(test_client.get(f"/topic/{topic_id}"))
+    assert "1 since you last looked" in page and "NEW</span> Voter 0" in page

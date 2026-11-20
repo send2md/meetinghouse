@@ -1366,6 +1366,42 @@ def _ParseRuleChange(form):
     return RuleChange(subsection=subsection, setting=setting, value=value), None
 
 
+# A big Conversation's timeline shows this many Comments and Votes at a time.
+PAGE_SIZE = 25
+# Under the tally, this many reasons for each answer, chosen at random each time.
+REASONS_SHOWN = 3
+
+
+def _NameOf(participant_id):
+    person = house.participants.get(participant_id)
+    return person.name if person else ""
+
+
+def _ReasonsByAnswer(topic, now, show_all):
+    """The reasons given with each answer, a few chosen at random for each (so nobody
+    gets more attention for Voting first or last), or all of one answer if asked.
+    Ranked Choice ballots are grouped by their 1st choice; points ballots aren't grouped.
+    Returns ([{"answer", "count", "shown"}], the answer shown in full or "")."""
+    import random
+
+    if not topic.HasPoll() or topic.vote_kind == meetinghouse.POINTS:
+        return [], ""
+    groups_ = {}
+    for record in house.EffectiveVotes(topic, now):
+        if topic.vote_kind == meetinghouse.RANKED:
+            answer = record.ranking[0] if record.ranking else ""
+        elif topic.same_as_id and record.choice is VoteChoice.ABSTAIN:
+            answer = "I can't tell"
+        else:
+            answer = record.choice.value
+        groups_.setdefault(answer, []).append(record)
+    result = []
+    for answer, records in sorted(groups_.items(), key=lambda kv: -len(kv[1])):
+        shown = records if answer == show_all else random.sample(records, min(REASONS_SHOWN, len(records)))
+        result.append({"answer": answer, "count": len(records), "shown": shown})
+    return result, show_all if show_all in groups_ else ""
+
+
 @app.route("/topic/<topic_id>")
 def TopicDetail(topic_id):
     """Everyone can read a Conversation; only Members can take part."""
@@ -1406,6 +1442,31 @@ def TopicDetail(topic_id):
     entries.sort(key=lambda e: e["at"])
     voters = len(house.EffectiveVotes(topic, now)) if topic.HasPoll() else 0
 
+    # A big Conversation: what's new since this Member last looked is marked,
+    # the timeline shows the newest PAGE_SIZE at a time, and it can be searched.
+    last_seen = persistence.NoteVisit(conn, member.id, topic_id, now) if member is not None else None
+    for e in entries:
+        e["new"] = last_seen is not None and e["at"] > last_seen
+    search = request.args.get("search", "").strip()
+    if search:
+        needle = search.lower()
+
+        def Words(e):
+            who = _NameOf(e["record"].participant_id if e["kind"] == "vote" else e["post"].participant_id)
+            text = e["record"].comment if e["kind"] == "vote" else e["post"].text
+            return f"{who} {text}".lower()
+
+        entries = [e for e in entries if needle in Words(e)]
+    total_entries = len(entries)
+    try:
+        shown = max(PAGE_SIZE, int(request.args.get("show", PAGE_SIZE)))
+    except ValueError:
+        shown = PAGE_SIZE
+    earlier = max(0, total_entries - shown)
+    entries = entries[earlier:]
+    new_count = sum(1 for e in entries if e["new"])
+    reasons, all_reasons_for = _ReasonsByAnswer(topic, now, request.args.get("answer", ""))
+
     my_vote = topic.CurrentVote(member.id) if topic.HasPoll() and member else None
     can_act = member is not None and member.IsActive(now) and not topic.closed and house.InGroup(member.id, topic.group)
     first_week = not topic.closed and now - topic.created_at <= dt.timedelta(weeks=1) and topic.subsection is not Subsection.RULES
@@ -1417,6 +1478,14 @@ def TopicDetail(topic_id):
         can_move=first_week and member is not None and member.id == topic.author_id,
         move_choices=[grp for grp in house.GroupsOf(member.id) if grp != topic.group] if member else [],
         entries=entries,
+        earlier=earlier,
+        shown=shown,
+        page_size=PAGE_SIZE,
+        search=search,
+        new_count=new_count,
+        last_seen=last_seen,
+        reasons=reasons,
+        all_reasons_for=all_reasons_for,
         my_vote=my_vote,
         counts=house.EffectiveVoteCounts(topic, now) if topic.HasPoll() else None,
         voters=voters,

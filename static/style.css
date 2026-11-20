@@ -242,3 +242,8 @@ table.ballot input[type=number] { width: 6rem; }
 img.evidence { max-width: 100%; max-height: 22rem; border-radius: 8px; }
 .explainer .example { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; }
 .committees-diagram { max-width: 640px; width: 100%; height: auto; display: block; margin: 1rem auto; }
+.badge.new { background: #2f7d4f; }
+.search-in { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.search-in input[type=search] { flex: 1 1 14rem; }
+.reasons h4 { margin-bottom: 0.25rem; }
+.reasons ul { margin-top: 0.25rem; }
