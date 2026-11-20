@@ -149,3 +149,27 @@ def test_group_conversations_are_for_their_group_only(tmp_path):
     house.MoveToGroup(topic.id, people[0], "A", t0 + dt.timedelta(days=2))
     assert topic.group == "A" and topic.group_flags == []
     house.CastVote(topic.id, people[2], VoteChoice.YES, "Me too.", t0 + dt.timedelta(days=2))
+
+
+def test_a_split_vote_short_of_the_approval_goes_back_to_suggestions(tmp_path):
+    house, conn, spots, t0 = _House(tmp_path)
+    people = sorted(spots)
+    topic = house.CreateTopic(people[0], Subsection.RULES, None, t0, split_group="A")
+    split_id = groups.StartDeciding(house, conn, topic, t0, spots.get)
+    for pid in people[:20]:
+        house.CastVote(topic.id, pid, VoteChoice.YES, "Too big.", t0)
+    house.Tick(t0 + dt.timedelta(weeks=4))
+    t1 = t0 + dt.timedelta(weeks=4)
+    groups.Tick(house, conn, t1, spots.get)
+    choices = groups.Choices(conn, split_id)
+    t2 = t1 + dt.timedelta(weeks=3)
+    groups.Tick(house, conn, t2, spots.get)
+    for i, pid in enumerate(people[:6]):  # three each way, nobody's second choice: 50%
+        groups.CastBallot(house, conn, split_id, pid, [choices[i % 2]["id"]], "This way.", t2)
+    t3 = t2 + dt.timedelta(weeks=3)
+    groups.Tick(house, conn, t3, spots.get)
+    split = groups.Split(conn, split_id)
+    assert split["phase"] == "suggesting" and split["result"]["short"]
+    assert groups.Ballots(conn, split_id) == [] and set(house.member_groups.values()) <= {"A"}
+    groups.Tick(house, conn, t3 + dt.timedelta(weeks=3), spots.get)
+    assert groups.Split(conn, split_id)["phase"] == "rating"  # the Vote runs again

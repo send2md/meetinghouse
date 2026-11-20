@@ -286,7 +286,11 @@ def Words():
 @app.route("/ranked-choice")
 def RankedChoicePage():
     """How a Ranked Choice Vote works. Public."""
-    return render_template("ranked_choice.html", forum_approval=house.current_rules[Subsection.FORUM].approval_fraction)
+    return render_template(
+        "ranked_choice.html",
+        forum_approval=house.current_rules[Subsection.FORUM].approval_fraction,
+        rules_approval=house.current_rules[Subsection.RULES].approval_fraction,
+    )
 
 
 @app.route("/distribute-the-points")

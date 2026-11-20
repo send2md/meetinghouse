@@ -38,7 +38,7 @@ import uuid
 import persistence
 import ranked
 import security
-from meetinghouse import MINIMUM_LIFE, SEASONING_TIME
+from meetinghouse import MINIMUM_LIFE, SEASONING_TIME, Subsection
 
 MIN_MEMBERS = 30
 MIN_SHARE, MAX_SHARE = 0.40, 0.60
@@ -521,7 +521,20 @@ def _Finish(house, conn, split, now, spot_of):
         conn.commit()
         _Log(conn, "split_not_possible", now, split_id=split["id"], group=split["group_name"])
         return
-    count = ranked.Count(ballots, [c["id"] for c in choices], seats=1)
+    count = ranked.Count(ballots, [c["id"] for c in choices], seats=1, to_end=True)
+    final = count["rounds"][-1]["counts"] if count["rounds"] else {}
+    share = final.get(count["winners"][0], 0) / len(ballots) if ballots else 0.0
+    if share < house.current_rules[Subsection.RULES].approval_fraction - 1e-9:
+        # Short of the Rules Approval: the group doesn't split yet. Members can
+        # suggest more ways, and the Ranked Choice Vote runs again.
+        conn.execute("DELETE FROM split_ballots WHERE split_id = ?", (split["id"],))
+        conn.execute(
+            "UPDATE splits SET phase = 'suggesting', voting_started = NULL, last_change = ?, result_json = ? WHERE id = ?",
+            (_Iso(now), json.dumps({"short": True, "share": share, "at": _Iso(now)}), split["id"]),
+        )
+        conn.commit()
+        _Log(conn, "split_vote_short", now, split_id=split["id"], group=split["group_name"], share=share)
+        return
     winner = next(c for c in choices if c["id"] == count["winners"][0])
     result.update(winner=winner["id"], rounds=count["rounds"])
     circles = split["circles"]

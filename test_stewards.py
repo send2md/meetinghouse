@@ -189,3 +189,24 @@ def test_volunteering_voting_and_the_thank_you_on_the_site(client):
 
     page = re.sub(r"<[^>]+>", "", html.unescape(test_client.get(f"/stewards/vote/{eid}").data.decode()))
     assert "Round 1" in page and "Chosen: Ann Lee" in page
+
+
+def test_a_steward_vote_short_of_the_approval_chooses_nobody_and_opens_again(tmp_path):
+    house, conn, p = _Setup(tmp_path)
+    start = T0 + dt.timedelta(days=10)
+    eid = stewards.OpenElection(conn, start, seats=1, terms=[365])
+    for pid in p[:2]:
+        stewards.Volunteer(house, conn, eid, pid, "I'd like to help.", start)
+    vote_day = start + stewards.VOLUNTEERING
+    _Run(house, conn, vote_day)
+    assert stewards.Election(conn, eid)["phase"] == "rating"
+    # Evenly split, and each ballot rates only one volunteer: the winner ends with
+    # 2 of the 4 ballots, 50%, short of the Rules Approval (51%).
+    for voter, pick in zip(p[2:], [p[0], p[0], p[1], p[1]]):
+        stewards.CastBallot(house, conn, eid, voter, "My choice.", vote_day, ranking=[pick])
+    _Run(house, conn, vote_day + dt.timedelta(days=21))
+    election = stewards.Election(conn, eid)
+    assert election["phase"] == "closed" and election["result"]["short"] and election["result"]["winners"] == []
+    assert stewards.Stewards(conn) == []
+    (again,) = stewards.OpenElections(conn)
+    assert again["seats"] == 1 and again["phase"] == "volunteering"

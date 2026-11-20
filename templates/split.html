@@ -15,10 +15,14 @@
     <p>The software drew a circle around each concentration of Members and proposed {{ choices|length }} way{{ 's' if choices|length != 1 }} to split.
       Any Member of Group {{ split.group_name }} can suggest another, by choosing which circles go in each half. Suggestions stay open until none
       has come in for {{ seasoning.days // 7 }} weeks{% if split.last_change %} (now at least until {{ (split.last_change + seasoning)|day }}){% endif %}.</p>
+    {% if split.result and split.result.short %}<p class="notice">The last Vote ended on {{ split.result.at[:10] }} with the leading way at {{ split.result.share|pct }} of the ballots,
+      short of the Rules Committee's Approval, so the group hasn't split yet. Suggest more ways if you like; then the Vote runs again.</p>{% endif %}
   {% elif split.phase == 'rating' %}
     <h2>Rate the ways to split</h2>
     <p>Give your first choice 1, your second 2, and so on. You don't have to rate them all. The Vote stays open until at least
-      {{ (split.voting_started + minimum_life)|day }}, and closes once no ballot has changed for {{ seasoning.days // 7 }} weeks. There's no Threshold.</p>
+      {{ (split.voting_started + minimum_life)|day }}, and closes once no ballot has changed for {{ seasoning.days // 7 }} weeks. There's no Threshold, but the winning way needs the Rules
+      Committee's Approval: at the end of the count, that share of all the ballots must be counting for it. If not, the group doesn't split yet:
+      Members can suggest more ways, and the Vote runs again.</p>
   {% elif split.phase == 'done' %}
     <h2>Group {{ split.group_name }} has split</h2>
     <p>{% for name, size in split.result.sizes.items() %}Group {{ name }}: {{ size }} Members{{ " · " if not loop.last }}{% endfor %}.

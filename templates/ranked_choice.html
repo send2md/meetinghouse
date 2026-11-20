@@ -38,7 +38,8 @@
     <li><strong>In the Forum</strong>, the winners pass only if, at the end, the ballots counting for them make up at least the Forum's
       <a href="{{ url_for('Words') }}#approval">Approval</a> (now {{ forum_approval|pct }}) of all the ballots. With more than one winner, their ballots are added together.
       Otherwise the Question fails, as a Yes-Abstain-No Question can. The <a href="{{ url_for('Words') }}#threshold">Threshold</a> applies as usual.</li>
-    <li><strong>Steward and split Votes</strong> must end with an answer, so they have no Threshold and no Approval: the choice still standing at the end wins.</li>
+    <li><strong>Steward and split Votes</strong> are in the Rules Committee, so the winner needs the Rules Committee's Approval (now {{ rules_approval|pct }}) the same way. They have no Threshold.
+      If a Steward Vote falls short, the outgoing Steward stays on and a new Vote opens at once; if a split Vote falls short, the group doesn't split yet: Members can suggest more ways, and the Vote runs again.</li>
   </ul>
 </div>
 <p><a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a>, the other kind of Forum ballot · <a href="{{ url_for('Design') }}">How Meetinghouse works</a></p>

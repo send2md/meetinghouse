@@ -475,10 +475,21 @@ def _Close(house, conn, election, now):
     standing = [v["participant_id"] for v in Volunteers(conn, election["id"])]
     result = {}
     if election["phase"] == "rating":
+        # Ranked Choice: choices are dropped until only the winners are left, and
+        # the ballots counting for them then must reach the Rules Approval.
         ballots = [b["ranking"] for b in Ballots(conn, election["id"]) if _IsMember(house, conn, b["participant_id"], now)]
-        count = ranked.Count(ballots, standing, seats=election["seats"])
-        winners = count["winners"]
+        count = ranked.Count(ballots, standing, seats=election["seats"], to_end=True)
+        final = count["rounds"][-1]["counts"] if count["rounds"] else {}
+        share = sum(final.get(w, 0) for w in count["winners"]) / len(ballots) if ballots else 0.0
         result["rounds"] = count["rounds"]
+        result["share"] = share
+        if share >= (election["approval_fraction"] or 0) - 1e-9 and ballots:
+            winners = count["winners"]
+        else:
+            # Short of the Approval: nobody is chosen, the outgoing Steward stays
+            # on, and a new Steward Vote opens at once, with volunteering open again.
+            winners = []
+            result["short"] = True
     else:
         tally, contactors = YesNoTally(house, conn, election, now)
         winners = [pid for pid in standing if tally[pid]["passes"]][: election["seats"]]
@@ -507,6 +518,6 @@ def _Close(house, conn, election, now):
         (_Iso(now), json.dumps(result), election["id"]),
     )
     conn.commit()
-    _Log(conn, "steward_vote_closed", now, election_id=election["id"], chosen=len(winners))
+    _Log(conn, "steward_vote_closed", now, election_id=election["id"], chosen=len(winners), short=bool(result.get("short")))
     if terms:  # seats still empty get their own Steward Vote straight away
         OpenElection(conn, now, seats=len(terms), terms=terms, replaces_id=election["replaces_id"])

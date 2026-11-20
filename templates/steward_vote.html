@@ -15,7 +15,8 @@
     <h2>Rate the volunteers</h2>
     <p>Give your first choice 1, your second 2, and so on. You don't have to rate everyone. The Vote stays open until at least
       {{ (election.voting_started + minimum_life)|day }}, and closes once no ballot has changed for {{ seasoning.days // 7 }} weeks.
-      There's no Threshold: a Steward is always chosen.</p>
+      There's no Threshold, but the winner needs the Rules Committee's Approval ({{ election.approval_fraction|pct }}): at the end of the count,
+      that share of all the ballots must be counting for them. If not, nobody is chosen yet, the outgoing Steward stays on, and a new Steward Vote opens at once.</p>
   {% elif election.phase == 'yesno' %}
     <h2>Yes or No on {{ 'each volunteer' if volunteers|length > 1 else 'the volunteer' }}</h2>
     <p>Only {{ volunteers|length }} {{ 'Member' if volunteers|length == 1 else 'Members' }} stood, so this is a Yes-or-No Vote with the Rules Committee's
@@ -24,6 +25,8 @@
     <h2>Result</h2>
     {% if election.result.winners %}
       <p>Chosen: {% for pid in election.result.winners %}<strong>{{ names.get(pid, participant_name(pid)) }}</strong>{{ ", " if not loop.last }}{% endfor %}.</p>
+    {% elif election.result.short %}<p>Nobody was chosen: the leading volunteer had {{ election.result.share|pct }} of the ballots at the end of the count,
+      short of the Rules Committee's Approval ({{ election.approval_fraction|pct }}). The outgoing Steward stays on, and a new Steward Vote has opened, with volunteering open again.</p>
     {% else %}<p>Nobody was chosen.</p>{% endif %}
   {% endif %}
 </div>
