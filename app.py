@@ -265,6 +265,12 @@ def AboutTheArt():
     return render_template("about_art.html")
 
 
+@app.route("/from-the-founder")
+def FromTheFounder():
+    """Marilyn Davis's note on why Meetinghouse exists. Public, like everything to read."""
+    return render_template("from_founder.html")
+
+
 @app.route("/tutorial")
 def Tutorial():
     """A step-by-step guide to using the site, with pictures from the sandbox. Public."""

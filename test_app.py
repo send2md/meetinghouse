@@ -202,6 +202,15 @@ def test_front_page_links_to_the_note_about_the_cover_art(client):
     assert "eVote" not in page
 
 
+def test_front_page_links_to_the_founders_note(client):
+    test_client, _ = client
+    front = test_client.get("/").data.decode()
+    assert 'href="/from-the-founder"' in front
+    page = test_client.get("/from-the-founder").data.decode()
+    assert "From the Founder" in page and "Marilyn Davis, Ph.D." in page
+    assert "Quaker Meeting for Business" in page
+
+
 def test_design_page_is_public_and_linked_from_the_front_page(client):
     test_client, _ = client
     front = test_client.get("/").data.decode()
