@@ -210,7 +210,7 @@ def test_design_page_is_public_and_linked_from_the_front_page(client):
     assert page.status_code == 200
     text = page.data.decode()
     assert "Meetinghouse Design" in text and "Stewards and the treasury" in text
-    assert "A Question passes only after its Seasoning Time" in text
+    assert "Yes-Abstain-No: Vote at once, then two checks" in text
 
 
 def test_tutorial_is_public_and_linked_from_the_front_page(client):
