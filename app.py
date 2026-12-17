@@ -1084,7 +1084,7 @@ def LeaveMeetinghouse():
         FlushNewEvents(prev_len)
     persistence.ForgetPersonalDetails(conn, participant.id)
     security.ForgetMember(conn, participant.id)
-    if not tick_runner.KeepFacePrint(house, participant.id):
+    if not tick_runner.KeepFacePrint(house, participant.id, now):
         security.SetFacePrint(conn, participant.id, "")
     if email:
         mailer.Send(

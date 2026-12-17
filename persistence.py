@@ -23,6 +23,7 @@ from typing import Optional
 
 from meetinghouse import (
     MINIMUM_LIFE,
+    DefaultRules,
     SEASONING_TIME,
     DiscussionPost,
     Dismissal,
@@ -752,6 +753,18 @@ def LoadHouse(conn) -> Meetinghouse:
         if fixed != rule:
             rules[subsection] = fixed
             SaveRules(conn, subsection, fixed)
+    # Before any Rules Vote has changed a Threshold or Approval, the founding
+    # Rules in the code are the Rules: a database made before they were set
+    # follows the code. Once the Meeting has changed one, the stored values
+    # are the Meeting's and stay.
+    changed_by_vote = conn.execute(
+        "SELECT 1 FROM topics WHERE proposed_rule_config_json IS NOT NULL AND result = 'PASSED' LIMIT 1"
+    ).fetchone()
+    if not changed_by_vote:
+        for subsection, founding in DefaultRules().items():
+            if subsection in rules and rules[subsection] != founding:
+                rules[subsection] = founding
+                SaveRules(conn, subsection, founding)
     house = Meetinghouse(rules=rules or None)
 
     for row in conn.execute("SELECT * FROM participants"):

@@ -287,7 +287,9 @@ def test_reminders_then_pause_then_renewal(client, monkeypatch):
     monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=360))
     assert app_module.tick_runner.SendRenewalReminders(app_module.house, app_module.conn, app_module.Now()) == [(pid, 7)]
 
-    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=370))
+    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=380))
+    assert app_module.house.participants[pid].IsActive(app_module.Now())  # 3 more weeks to renew
+    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=390))
     As(test_client, "janedoe", device)  # a paused member can still log in...
     assert b"Your membership is paused" in test_client.get("/").data
     test_client.post("/topic/new/forum", data={"title": "Not while paused"})

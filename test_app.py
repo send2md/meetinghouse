@@ -188,9 +188,35 @@ def test_stored_seasoning_time_follows_the_fixed_value(tmp_path):
     persistence.SaveRules(conn, Subsection.FORUM, old)
     house = persistence.LoadHouse(conn)
     assert house.current_rules[Subsection.FORUM].quiet_time == dt.timedelta(weeks=3)
-    assert house.current_rules[Subsection.FORUM].approval_fraction == 0.63  # voted settings are kept
     reloaded = persistence.LoadHouse(persistence.Connect(str(tmp_path / "old.db")))
     assert reloaded.current_rules[Subsection.FORUM].quiet_time == dt.timedelta(weeks=3)
+
+
+def test_founding_rules_follow_the_code_until_a_rules_vote_changes_one(tmp_path):
+    import dataclasses
+    import datetime as dt
+
+    import persistence
+    from meetinghouse import DefaultRules, PollResult, RuleChange, Subsection, Topic
+
+    conn = persistence.Connect(str(tmp_path / "old.db"))
+    jury = DefaultRules()[Subsection.JURY]
+    persistence.SaveRules(conn, Subsection.JURY, dataclasses.replace(jury, voter_fraction=0.5))  # set before launch
+    house = persistence.LoadHouse(conn)
+    assert house.current_rules[Subsection.JURY].voter_fraction == 0.2  # the founding Rules in the code
+
+    # Once a Rules Vote has passed, the stored settings are the Meeting's own.
+    now = dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+    passed = Topic(
+        id="t1", author_id="someone", subsection=Subsection.RULES, title="Jury Threshold", description=None,
+        poll_question="Adopt this change?", created_at=now, rules=DefaultRules()[Subsection.RULES],
+        proposed_change=RuleChange(Subsection.JURY, "voter_fraction", 0.21), closed=True, closed_at=now,
+        result=PollResult.PASSED,
+    )
+    persistence.SaveTopic(conn, passed)
+    persistence.SaveRules(conn, Subsection.JURY, dataclasses.replace(jury, voter_fraction=0.21))
+    house = persistence.LoadHouse(conn)
+    assert house.current_rules[Subsection.JURY].voter_fraction == 0.21
 
 
 def test_front_page_links_to_the_note_about_the_cover_art(client):

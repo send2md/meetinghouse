@@ -37,7 +37,8 @@ and `approval_fraction` the Approval.
   it. A Conversation without a Question never closes.
 * The Threshold is Voters / Contacters. A Contacter is a current
   Member who has Touched the Conversation (opened it, commented or
-  voted). A paused Member (yearly check lapsed) is not a Contacter and
+  voted). A paused Member (yearly check lapsed: a year and 3 weeks
+  since the last one) is not a Contacter and
   their Votes don't count until they return; then all of it comes back.
 * A Rules Conversation changes ONE setting (Threshold or Approval) of
   one Committee, by at most 5% of its current value or 5% of what is
@@ -250,6 +251,11 @@ MAX_POINTS = 10000
 SEASONING_TIME = dt.timedelta(weeks=3)
 MINIMUM_LIFE = dt.timedelta(weeks=3)
 
+# A Member's yearly check is due a year after the last one; they are paused
+# only once a further RENEWAL_GRACE has passed without it.
+RENEWAL_YEAR = dt.timedelta(days=365)
+RENEWAL_GRACE = dt.timedelta(weeks=3)
+
 
 def DefaultRules():
     """Build the starting RuleConfig for each subsection, per the spec."""
@@ -269,7 +275,7 @@ def DefaultRules():
         Subsection.JURY: RuleConfig(
             quiet_time=SEASONING_TIME,
             min_life=MINIMUM_LIFE,
-            voter_fraction=1 / 2,
+            voter_fraction=1 / 5,
             approval_fraction=1 / 5,
         ),
     }
@@ -322,11 +328,12 @@ class Participant:
         return max(form.signed_date for form in self.forms)
 
     def HasCurrentForm(self, now):
-        """Return whether the latest signed form is less than a year old."""
+        """Return whether the latest yearly check is less than a year old,
+        or the year ran out less than RENEWAL_GRACE (3 weeks) ago."""
         latest_date = self.LatestFormDate()
         if latest_date is None:
             return False
-        return now.date() - latest_date <= dt.timedelta(days=365)
+        return now.date() - latest_date <= RENEWAL_YEAR + RENEWAL_GRACE
 
     def IsDismissed(self, now):
         """Return whether this Participant is currently under dismissal."""

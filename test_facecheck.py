@@ -32,6 +32,11 @@ def test_face_print_goes_when_a_member_leaves(client):
     security, conn = app_module.security, app_module.conn
     security.SetFacePrint(conn, jane, facecheck.Encode([0.1, 0.2, 0.3]))
     test_client.post("/account/leave", data={"confirm": "yes"})
+    assert jane in security.FacePrints(conn)  # kept 30 days after leaving
+    now = app_module.Now()
+    app_module.tick_runner.ForgetFacePrints(app_module.house, conn, now + dt.timedelta(days=29))
+    assert jane in security.FacePrints(conn)
+    app_module.tick_runner.ForgetFacePrints(app_module.house, conn, now + dt.timedelta(days=31))
     assert jane not in security.FacePrints(conn)
 
 
@@ -50,5 +55,5 @@ def test_face_print_kept_while_a_jury_conversation_about_them_is_open(client):
     assert jane in security.FacePrints(conn)
     for topic in house.topics.values():
         topic.closed = True  # the Jury Conversation ends without a Dismissal
-    tick_runner.ForgetFacePrints(house, conn, now)
+    tick_runner.ForgetFacePrints(house, conn, now + dt.timedelta(days=31))
     assert jane not in security.FacePrints(conn)
