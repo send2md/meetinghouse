@@ -35,6 +35,7 @@ from webauthn.helpers.structs import (
 )
 from werkzeug.security import check_password_hash
 
+import downloads
 import facecheck
 import geo
 import groups
@@ -2395,6 +2396,75 @@ def PublicLogDownload():
         mimetype="application/x-ndjson",
         headers={"Content-Disposition": "attachment; filename=meetinghouse-log.jsonl"},
     )
+
+
+def _LogLines():
+    return [
+        json.dumps({k: e[k] for k in ("seq", "kind", "at", "data_json", "prev_hash", "hash")}, ensure_ascii=False)
+        for e in persistence.AllLogEntries(conn)
+    ]
+
+
+def _DownloadExtras(now):
+    """More public tables for the everything download."""
+    def Name(pid):
+        return downloads._Name(house, pid, now)
+
+    extras = {
+        "stewards.csv": (
+            ["member", "from", "to"],
+            [[Name(s["participant_id"]), s["starts_at"].isoformat(), s["ends_at"].isoformat()] for s in stewards.Stewards(conn)],
+        ),
+        "stewards_list.csv": (
+            ["member", "message", "at"],
+            [[Name(m["participant_id"]), m["text"], m["at"].isoformat()] for m in stewards.ListMessages(conn)],
+        ),
+    }
+    extras.update(_TreasuryDownload())
+    return extras
+
+
+def _TreasuryDownload():
+    return {}
+
+
+@app.route("/download")
+def DownloadPage():
+    """What anyone can download, and how."""
+    topics = sorted((t for t in house.topics.values() if t.HasPoll()), key=lambda t: t.created_at, reverse=True)
+    return render_template("download.html", topics=topics, today=Now().date())
+
+
+@app.route("/download/votes.csv")
+def DownloadVotes():
+    """Every Vote as it stood at a moment (default: now), for one Conversation or all."""
+    now = Now()
+    at = now
+    raw = request.args.get("at", "").strip()
+    if raw:
+        try:
+            at = dt.datetime.fromisoformat(raw)
+        except ValueError:
+            abort(400)
+        if at.tzinfo is None and now.tzinfo is not None:
+            at = at.replace(tzinfo=now.tzinfo)
+        if len(raw) == 10:  # a date alone means the end of that day
+            at = at + dt.timedelta(days=1) - dt.timedelta(microseconds=1)
+    topic_id = request.args.get("topic") or None
+    if topic_id and topic_id not in house.topics:
+        abort(404)
+    body = downloads.VotesAt(house, min(at, now), now, topic_id)
+    name = f"meetinghouse-votes-{min(at, now).date().isoformat()}.csv"
+    return app.response_class(body, mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@app.route("/download/everything.zip")
+def DownloadEverything():
+    now = Now()
+    members = [{"id": r["participant_id"], "town": r["town"] or ""} for r in conn.execute("SELECT participant_id, town FROM member_info")]
+    data = downloads.Everything(house, now, members, _LogLines(), _DownloadExtras(now))
+    name = f"meetinghouse-{now.date().isoformat()}.zip"
+    return app.response_class(data, mimetype="application/zip", headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
 @app.route("/summary")

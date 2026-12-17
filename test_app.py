@@ -265,3 +265,29 @@ def test_always_the_welcome_page_never_a_plain_log_in(client):
         assert "Just look around?" in page and "How to use Meetinghouse" in page and "How Meetinghouse works" in page
     page = test_client.post("/login", data={"username": ""}).data.decode()
     assert "Just look around?" in page
+
+
+def test_anyone_can_download_the_votes_and_everything(client):
+    import datetime as dt
+    import io
+    import zipfile
+
+    from meetinghouse import Subsection, VoteChoice
+    from testkit import Join
+
+    test_client, app_module = client
+    jane, _ = Join(test_client, app_module, "janedoe", "Jane Doe")
+    house = app_module.house
+    now = app_module.Now()
+    topic = house.CreateTopic(jane, Subsection.FORUM, "New chairs", now, poll_question="Buy new chairs?")
+    house.CastVote(topic.id, jane, VoteChoice.YES, "The old ones creak.", now)
+    test_client.get("/logout")
+    votes = test_client.get(f"/download/votes.csv?topic={topic.id}").data.decode()
+    assert "Jane Doe" in votes and "Yes" in votes and "The old ones creak." in votes
+    earlier = test_client.get(f"/download/votes.csv?at={(now - dt.timedelta(days=1)).date()}").data.decode()
+    assert "Jane Doe" not in earlier  # nobody had Voted yet then
+    z = zipfile.ZipFile(io.BytesIO(test_client.get("/download/everything.zip").data))
+    assert {"members.csv", "votes_now.csv", "public_log.jsonl", "README.txt"} <= set(z.namelist())
+    everything = "".join(z.read(n).decode() for n in z.namelist())
+    assert "Jane Doe" in everything and "@" not in z.read("members.csv").decode()  # no email addresses
+    assert b"Download" in test_client.get("/download").data
