@@ -133,6 +133,14 @@
   <p><strong>Approves this version of the code:</strong>
     <a href="https://github.com/send2md/meetinghouse/commit/{{ topic.software_ref }}"><code>{{ topic.software_ref }}</code></a></p>
 </div>
+{% elif topic.decision %}
+<div class="card">
+  <p><strong>Proposes:</strong>
+    {% if topic.decision.kind == 'company_add' %}adding <strong>{{ topic.decision.company }}</strong> to the approved ID-check companies
+    {% elif topic.decision.kind == 'company_remove' %}removing <strong>{{ topic.decision.company }}</strong> from the approved ID-check companies
+    {% else %}making <strong>{{ topic.decision.name }}</strong>{% if topic.decision.url %} (<a href="{{ topic.decision.url }}">{{ topic.decision.url }}</a>){% endif %} the Fiscal Host{% endif %}.
+    <a href="{{ url_for('CurrentRules') }}">The current list and Fiscal Host</a></p>
+</div>
 {% endif %}
 
 {% if topic.description and not topic.same_as_id %}

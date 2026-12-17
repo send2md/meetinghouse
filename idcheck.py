@@ -207,20 +207,39 @@ def _WholeFloatsToInts(value):
 _PROVIDERS = {"practice": PracticeProvider, "didit": DiditProvider}
 
 
-def GetProviders():
-    """The approved ID-check companies Members may choose from, in the order configured.
+MAX_COMPANIES = 10  # the approved list holds at most this many (see the design)
 
-    MEETINGHOUSE_IDCHECK lists them, separated by commas, e.g. "didit".
+
+def KnownCompanies():
+    """Every company the code has a connection for, by name: a Rules Vote can
+    only approve one of these (a new one first needs a software change)."""
+    return {name: cls() for name, cls in _PROVIDERS.items() if name != "practice"}
+
+
+def ConfiguredNames():
+    """The companies this server has an account with (MEETINGHOUSE_IDCHECK,
+    separated by commas, e.g. "didit"). Before launch this is also the
+    founding approved list."""
+    return [n.strip() for n in os.environ.get("MEETINGHOUSE_IDCHECK", "").split(",") if n.strip()]
+
+
+def GetProviders(approved=None):
+    """The ID-check companies Members may choose from: those this server has
+    an account with and, when `approved` is given, that the Rules Committee
+    has approved, in the order configured.
+
     The practice check approves anyone, so it is for testing only and
     must never be listed on the live site.
     """
-    names = [n.strip() for n in os.environ.get("MEETINGHOUSE_IDCHECK", "").split(",") if n.strip()]
+    names = ConfiguredNames()
+    if approved is not None:
+        names = [n for n in names if n in approved or n == "practice"]
     return [_PROVIDERS[n]() for n in dict.fromkeys(names) if n in _PROVIDERS]
 
 
-def GetProvider(name=None):
+def GetProvider(name=None, approved=None):
     """The approved provider called `name`, or (with no name) the first one. None if not approved."""
-    providers = GetProviders()
+    providers = GetProviders(approved)
     if name is None:
         return providers[0] if providers else None
     return next((p for p in providers if p.name == name), None)

@@ -320,3 +320,42 @@ def test_a_big_conversation_pages_searches_marks_new_and_samples_reasons(client)
     house.AddPost(topic_id, voters[0].id, "Something new.", app_module.Now() + dt.timedelta(seconds=5))
     page = _Text(test_client.get(f"/topic/{topic_id}"))
     assert "1 since you last looked" in page and "NEW</span> Voter 0" in page
+
+
+# --- ID-check companies and the Fiscal Host -------------------------------------
+
+
+def test_rules_votes_add_and_remove_a_company_and_choose_the_fiscal_host(tmp_path):
+    house, people = CreateHouseWithParticipants(4)
+    conn = persistence.Connect(str(tmp_path / "c.db"))
+    add = house.CreateTopic(people[0].id, Subsection.RULES, None, START, decision={"kind": "company_add", "company": "didit"})
+    host = house.CreateTopic(people[0].id, Subsection.RULES, None, START,
+                             decision={"kind": "fiscal_host", "name": "Open Source Collective", "url": "https://oscollective.org"})
+    assert add.title == "Add didit to the approved ID-check companies" and add.poll_question == "Adopt this change?"
+    for topic in (add, host):
+        for person in people:
+            house.CastVote(topic.id, person.id, VoteChoice.YES, "Yes.", START)
+    _Close(house, add)
+    for entry in house.event_log:
+        persistence.LogEvent(conn, entry)
+    assert persistence.ApprovedCompanies(conn, []) == ["didit"]
+    assert persistence.FiscalHost(conn)["name"] == "Open Source Collective"
+
+    remove = house.CreateTopic(people[1].id, Subsection.RULES, None, START + Days(60), decision={"kind": "company_remove", "company": "didit"})
+    for person in people:
+        house.CastVote(remove.id, person.id, VoteChoice.YES, "Yes.", START + Days(60))
+    before = len(house.event_log)
+    _Close(house, remove)
+    for entry in house.event_log[before:]:
+        persistence.LogEvent(conn, entry)
+    assert persistence.ApprovedCompanies(conn, []) == []
+
+
+def test_a_rules_question_decides_one_thing():
+    house, people = CreateHouseWithParticipants(2)
+    try:
+        house.CreateTopic(people[0].id, Subsection.RULES, "Two things", START, software_ref="a" * 40,
+                          decision={"kind": "company_add", "company": "didit"})
+        assert False
+    except InvalidTopic as exc:
+        assert "decides one thing" in str(exc)

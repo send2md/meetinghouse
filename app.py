@@ -179,8 +179,18 @@ def InjectHelpers():
     def house_participant(participant_id):
         return house.participants.get(participant_id)
 
+    def company_options():
+        """For a Rules Question about the ID-check companies: who can be added, who removed."""
+        approved = _ApprovedCompanies()
+        known = idcheck.KnownCompanies()
+        return {
+            "addable": [(n, c.label) for n, c in known.items() if n not in approved],
+            "removable": [(n, known[n].label if n in known else n) for n in approved if n != "practice"],
+        }
+
     return {
         "house_participant": house_participant,
+        "company_options": company_options,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
         "participant_name": participant_name,
@@ -526,7 +536,7 @@ def Register():
         if errors:
             for error in errors:
                 flash(error)
-            return render_template("register.html", username=username, form=request.form, providers=idcheck.GetProviders())
+            return render_template("register.html", username=username, form=request.form, providers=_Providers())
 
         with LOCK:
             if persistence.GetCredentialsByUsername(conn, username) is not None:
@@ -550,7 +560,7 @@ def Register():
         session["participant_id"] = participant.id
         return redirect(url_for("Join"))
 
-    return render_template("register.html", username=username, form={}, providers=idcheck.GetProviders())
+    return render_template("register.html", username=username, form={}, providers=_Providers())
 
 
 @app.route("/join")
@@ -568,7 +578,7 @@ def Join():
         review=security.GetFaceReview(conn, g.participant.id),
         has_passkey=security.HasPasskeys(conn, g.participant.id),
         latest=latest,
-        providers=idcheck.GetProviders(),
+        providers=_Providers(),
     )
 
 
@@ -588,10 +598,10 @@ def _JoinWaitUntil(participant_id, now):
 
 def _StartIdCheck(purpose):
     """Start an ID check with the approved company the Member chose."""
-    if not idcheck.GetProviders():
+    if not _Providers():
         flash("ID checks aren't available yet, so joining and renewing are paused. Please try again later.")
         return None
-    provider = idcheck.GetProvider(request.form.get("provider") or None)
+    provider = idcheck.GetProvider(request.form.get("provider") or None, _ApprovedCompanies())
     if provider is None:
         flash("Choose one of the ID-check companies on the list.")
         return None
@@ -1057,7 +1067,7 @@ def Account():
         member=member,
         renew_by=(latest + dt.timedelta(days=365)) if latest else None,
         paused=security.IsActivated(conn, participant_id) and not g.participant.IsParticipant(Now()),
-        providers=idcheck.GetProviders(),
+        providers=_Providers(),
     )
 
 
@@ -1242,6 +1252,7 @@ def NewTopic(name):
         target_participant_id = None
         proposed_change = None
         software_ref = None
+        decision = None
 
         ballot = {}
         if subsection is Subsection.RULES:
@@ -1251,14 +1262,14 @@ def NewTopic(name):
                     flash("Give the Discussion a Title.")
                     return Form()
             else:
-                proposed_change, software_ref, error = _ParseRulesQuestion(request.form)
+                proposed_change, software_ref, decision, error = _ParseRulesQuestion(request.form)
                 if error:
                     flash(error)
                     return Form()
                 if software_ref and not title:
                     flash("Give the software change a title.")
                     return Form()
-                if proposed_change is not None:
+                if proposed_change is not None or decision is not None:
                     title = None  # the engine names it, e.g. "Change Forum Approval from 66.7% to 70%"
         elif subsection is Subsection.JURY:
             target_participant_id = request.form.get("target_participant_id") or None
@@ -1278,6 +1289,7 @@ def NewTopic(name):
                     target_participant_id=target_participant_id,
                     proposed_change=proposed_change,
                     software_ref=software_ref,
+                    decision=decision,
                     group=request.form.get("group") or "A" if subsection is not Subsection.RULES else "A",
                     **ballot,
                 )
@@ -1329,15 +1341,43 @@ def _SettingChoices():
     return choices
 
 
+def _ApprovedCompanies():
+    """The ID-check companies the Rules Committee has approved (founding list: this server's)."""
+    return persistence.ApprovedCompanies(conn, idcheck.ConfiguredNames())
+
+
+def _Providers():
+    return idcheck.GetProviders(_ApprovedCompanies())
+
+
 def _ParseRulesQuestion(form):
-    """A Rules Question from a form: (setting change, software version, error)."""
-    if form.get("kind") == "software":
+    """A Rules Question from a form: (setting change, software version, decision, error)."""
+    kind = form.get("kind")
+    if kind == "software":
         software_ref = form.get("software_ref", "").strip().lower()
         if not re.fullmatch(r"[0-9a-f]{40}", software_ref):
-            return None, None, "Give the full 40-character commit id from GitHub, so exactly that code is what gets approved."
-        return None, software_ref, None
+            return None, None, None, "Give the full 40-character commit id from GitHub, so exactly that code is what gets approved."
+        return None, software_ref, None, None
+    if kind in ("company_add", "company_remove"):
+        company = form.get("company", "").strip()
+        approved = _ApprovedCompanies()
+        if kind == "company_add":
+            if company not in idcheck.KnownCompanies():
+                return None, None, None, "Choose a company Meetinghouse can connect to. A new one first needs a software change."
+            if company in approved:
+                return None, None, None, f"{company} is already on the approved list."
+            if len(approved) >= idcheck.MAX_COMPANIES:
+                return None, None, None, f"The approved list holds at most {idcheck.MAX_COMPANIES} companies: remove one first."
+        elif company not in approved:
+            return None, None, None, "Choose a company that is on the approved list."
+        return None, None, {"kind": kind, "company": company}, None
+    if kind == "fiscal_host":
+        name = form.get("fiscal_host_name", "").strip()
+        if not name:
+            return None, None, None, "Name the Fiscal Host."
+        return None, None, {"kind": "fiscal_host", "name": name, "url": form.get("fiscal_host_url", "").strip()}, None
     change, error = _ParseRuleChange(form)
-    return change, None, error
+    return change, None, None, error
 
 
 def _ParseBallotKind(form):
@@ -1617,10 +1657,12 @@ def AttachQuestion(topic_id):
             prev_len = len(house.event_log)
             topic = house.topics[topic_id]
             if topic.subsection is Subsection.RULES:
-                change, software_ref, error = _ParseRulesQuestion(request.form)
+                change, software_ref, decision, error = _ParseRulesQuestion(request.form)
                 if error:
                     raise meetinghouse.InvalidTopic(error)
-                house.AttachRulesQuestion(topic_id, g.participant.id, Now(), proposed_change=change, software_ref=software_ref)
+                house.AttachRulesQuestion(
+                    topic_id, g.participant.id, Now(), proposed_change=change, software_ref=software_ref, decision=decision
+                )
             else:
                 house.AttachQuestion(
                     topic_id, g.participant.id, request.form.get("question", ""), Now(), **_ParseBallotKind(request.form)
@@ -1675,7 +1717,16 @@ def CurrentRules():
                     "last_changed": last_changes.get((subsection.value, setting)),
                 }
             )
-    return render_template("current_rules.html", rows=rows, rules=house.current_rules)
+    known = idcheck.KnownCompanies()
+    configured = set(idcheck.ConfiguredNames())
+    companies = [
+        {"name": n, "label": known[n].label if n in known else n, "connected": n in configured}
+        for n in _ApprovedCompanies() if n != "practice"
+    ]
+    return render_template(
+        "current_rules.html", rows=rows, rules=house.current_rules, companies=companies,
+        max_companies=idcheck.MAX_COMPANIES, fiscal_host=persistence.FiscalHost(conn),
+    )
 
 
 @app.route("/archive")
@@ -2207,6 +2258,12 @@ def _DescribeLogEntry(entry, now):
         text = f"A passed Rules change could not be made: {d.get('reason')}"
     elif kind == "software_change_approved":
         text = f"Software version {d.get('ref')} was approved"
+    elif kind == "id_company_added":
+        text = f"The Rules Committee added {d.get('company')} to the approved ID-check companies"
+    elif kind == "id_company_removed":
+        text = f"The Rules Committee removed {d.get('company')} from the approved ID-check companies"
+    elif kind == "fiscal_host_changed":
+        text = f"The Rules Committee chose {d.get('name')} as the Fiscal Host"
     elif kind == "participant_dismissed":
         text = f"{who} was dismissed by the Jury for {d.get('duration_days')} days"
     elif kind == "member_returned":

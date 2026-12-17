@@ -385,7 +385,7 @@ def _NotesFromJson(raw):
 
 _EXTRA_FIELDS = (
     "vote_kind", "choices", "seats", "points", "outcome", "withdrawn", "description_removed_by",
-    "also_same_as", "round", "previous_round_id", "evidence", "tie_reruns",
+    "also_same_as", "round", "previous_round_id", "evidence", "tie_reruns", "decision",
 )
 
 
@@ -820,3 +820,29 @@ def LoadHouse(conn) -> Meetinghouse:
             SaveRules(conn, subsection, rule)
 
     return house
+
+
+# --- Decided by Rules Votes, read back from the public log -----------------------
+
+
+def ApprovedCompanies(conn, founding):
+    """The approved ID-check companies: the founding list set before launch,
+    then each passed Rules Vote adding or removing one, in order."""
+    approved = list(dict.fromkeys(founding))
+    entries = LogEntriesOfKind(conn, "id_company_added") + LogEntriesOfKind(conn, "id_company_removed")
+    for entry in sorted(entries, key=lambda e: e["seq"]):
+        company = entry["data"].get("company")
+        if entry["kind"] == "id_company_added" and company not in approved:
+            approved.append(company)
+        elif entry["kind"] == "id_company_removed" and company in approved:
+            approved.remove(company)
+    return approved
+
+
+def FiscalHost(conn):
+    """The Fiscal Host the latest passed Rules Vote chose: {"name", "url", "at"}, or None."""
+    entries = LogEntriesOfKind(conn, "fiscal_host_changed")
+    if not entries:
+        return None
+    latest = max(entries, key=lambda e: e["seq"])
+    return {"name": latest["data"].get("name"), "url": latest["data"].get("url", ""), "at": latest["at"]}

@@ -467,6 +467,11 @@ class Topic:
     outcome: dict = field(default_factory=dict)
     # Withdrawn: its Initiator was Dismissed before anyone else took part.
     withdrawn: bool = False
+    # A Rules Question deciding something other than a setting or software:
+    # {"kind": "company_add" | "company_remove", "company": name} for the
+    # approved ID-check companies, or {"kind": "fiscal_host", "name": ...,
+    # "url": ...} for the Fiscal Host. Each is a Yes-or-No Rules Vote.
+    decision: Optional[dict] = None
     # Ranked Choice: how many times a tie re-opened the Vote among the tied
     # choices (once at most; a second tie names all the tied winners).
     tie_reruns: int = 0
@@ -539,6 +544,32 @@ def NearlyIdentical(a, b):
     if na == nb:
         return True
     return difflib.SequenceMatcher(None, na, nb).ratio() >= NEAR_IDENTICAL_RATIO
+
+
+DECISION_KINDS = ("company_add", "company_remove", "fiscal_host")
+
+
+def CheckDecision(decision):
+    """Check the shape of a company or Fiscal Host decision; return it tidied."""
+    if not isinstance(decision, dict) or decision.get("kind") not in DECISION_KINDS:
+        raise InvalidTopic("Choose what the Rules Question decides.")
+    if decision["kind"] == "fiscal_host":
+        name = (decision.get("name") or "").strip()
+        if not name:
+            raise InvalidTopic("Name the Fiscal Host.")
+        return {"kind": "fiscal_host", "name": name, "url": (decision.get("url") or "").strip()}
+    company = (decision.get("company") or "").strip()
+    if not company:
+        raise InvalidTopic("Name the ID-check company.")
+    return {"kind": decision["kind"], "company": company}
+
+
+def DescribeDecision(decision):
+    if decision["kind"] == "company_add":
+        return f"Add {decision['company']} to the approved ID-check companies"
+    if decision["kind"] == "company_remove":
+        return f"Remove {decision['company']} from the approved ID-check companies"
+    return f"Make {decision['name']} the Fiscal Host"
 
 
 class Meetinghouse:
@@ -687,6 +718,7 @@ class Meetinghouse:
         target_participant_id=None,
         proposed_change=None,
         software_ref=None,
+        decision=None,
         group="A",
         split_group=None,
         vote_kind=YES_NO,
@@ -713,13 +745,17 @@ class Meetinghouse:
             group = split_group
             title = f"Should Group {split_group} split?"
             poll_question = f"Do we split Group {split_group} into two groups?"
-            proposed_change = software_ref = None
+            proposed_change = software_ref = decision = None
         elif subsection is Subsection.RULES:
             group = "A"  # the Rules are global, decided by all of Meetinghouse
-            if proposed_change is not None and software_ref:
+            if sum(x is not None and x != "" for x in (proposed_change, software_ref, decision)) > 1:
                 raise InvalidTopic(
-                    "A Rules Question either changes one setting or approves a software change, not both."
+                    "A Rules Question decides one thing: one setting, one software change, "
+                    "one ID-check company, or the Fiscal Host."
                 )
+            if decision is not None:
+                decision = CheckDecision(decision)
+                title = title or DescribeDecision(decision)
             if proposed_change is not None:
                 existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
                 if existing is not None:
@@ -738,7 +774,7 @@ class Meetinghouse:
                 target_subsection = None
             # Without a change or software to approve, it is a Discussion; a
             # Question can be attached later.
-            poll_question = "Adopt this change?" if (proposed_change or software_ref) else None
+            poll_question = "Adopt this change?" if (proposed_change or software_ref or decision) else None
         if subsection is Subsection.JURY:
             if target_participant_id is None or target_participant_id not in self.participants:
                 raise InvalidTopic("A Jury Conversation must name an existing Member.")
@@ -774,6 +810,7 @@ class Meetinghouse:
             target_participant_id=target_participant_id,
             proposed_change=proposed_change,
             software_ref=software_ref or None,
+            decision=decision if subsection is Subsection.RULES else None,
             pollster_id=author.id if poll_question else None,
             question_attached_at=now if poll_question else None,
             group=group,
@@ -958,16 +995,22 @@ class Meetinghouse:
         self._Log("question_attached", now, topic_id=topic_id, participant_id=participant_id, vote_kind=topic.vote_kind)
         return topic
 
-    def AttachRulesQuestion(self, topic_id, participant_id, now, proposed_change=None, software_ref=None):
+    def AttachRulesQuestion(self, topic_id, participant_id, now, proposed_change=None, software_ref=None, decision=None):
         """Attach the Question to a Rules Conversation that started as a Discussion:
-        one setting's new value, or one exact software version to approve."""
+        one setting's new value, one exact software version to approve, or one
+        ID-check company or Fiscal Host decision."""
         topic = self._GetOpenTopic(topic_id)
         if topic.subsection is not Subsection.RULES or topic.split_group:
             raise InvalidTopic("Only a Rules Discussion takes a setting change or a software change.")
         if topic.HasPoll():
             raise InvalidTopic("This Conversation already has its Question. There can be only one.")
-        if (proposed_change is None) == (not software_ref):
-            raise InvalidTopic("Choose one setting and its new value, or give one software version.")
+        if sum(x is not None and x != "" for x in (proposed_change, software_ref, decision)) != 1:
+            raise InvalidTopic(
+                "Choose one thing to decide: one setting and its new value, one software version, "
+                "one ID-check company, or the Fiscal Host."
+            )
+        if decision is not None:
+            decision = CheckDecision(decision)
         self._RequireActive(participant_id, now)
         if proposed_change is not None:
             existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
@@ -979,6 +1022,8 @@ class Meetinghouse:
             self.CheckRuleChange(proposed_change)
             topic.proposed_change = proposed_change
             topic.target_subsection = proposed_change.subsection
+        elif decision is not None:
+            topic.decision = decision
         else:
             topic.software_ref = software_ref
         topic.readers.setdefault(participant_id, now)
@@ -1347,6 +1392,14 @@ class Meetinghouse:
         """Install a passed Rules Topic's change, re-checking it against today's rules."""
         if topic.software_ref:
             self._Log("software_change_approved", now, topic_id=topic.id, ref=topic.software_ref)
+            return
+        if topic.decision:
+            d = topic.decision
+            if d["kind"] == "fiscal_host":
+                self._Log("fiscal_host_changed", now, topic_id=topic.id, name=d["name"], url=d.get("url", ""))
+            else:
+                kind = "id_company_added" if d["kind"] == "company_add" else "id_company_removed"
+                self._Log(kind, now, topic_id=topic.id, company=d["company"])
             return
         change = topic.proposed_change
         if change is None:
