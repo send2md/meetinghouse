@@ -194,6 +194,7 @@ def InjectHelpers():
     return {
         "house_participant": house_participant,
         "company_options": company_options,
+        "house_group": house.GroupOf,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
         "participant_name": participant_name,
@@ -683,6 +684,12 @@ def ApplyIdResult(result: idcheck.IdResult):
         if not security.IsActivated(conn, participant.id):
             with LOCK:
                 _CheckFaceThenAdmit(participant, row["purpose"], now)
+    elif row["purpose"] == idcheck.MOVE:
+        move = security.TakePendingMove(conn, participant.id)
+        if move is not None:
+            security.UpdateMember(conn, participant.id, town=move["town"], zip=move["zip"], country=move["country"])
+            with LOCK:
+                groups.MoveMember(house, conn, participant.id, _SpotOf(participant.id), now)
     else:
         with LOCK:
             participant.SignForm(signed_date=now.date())
@@ -1129,6 +1136,23 @@ def AccountDetails():
     security.UpdateMember(conn, g.participant.id, email=email)
     flash("Saved.")
     return redirect(url_for("Account"))
+
+
+@app.route("/account/move", methods=["POST"])
+def AccountMove():
+    """Moving: the new town, postal code and country, proved by an ID check."""
+    guard = RequireLogin()
+    if guard:
+        return guard
+    town = request.form.get("town", "").strip()
+    zip_code = request.form.get("zip", "").strip()
+    country = request.form.get("country", "").strip().upper()
+    if not town or not country:
+        flash("Give your new town, postal code and country.")
+        return redirect(url_for("Account"))
+    security.SetPendingMove(conn, g.participant.id, town, zip_code, country, Now())
+    target = _StartIdCheck(idcheck.MOVE)
+    return redirect(target or url_for("Account"))
 
 
 @app.route("/account/passkey/options", methods=["POST"])
@@ -2313,6 +2337,8 @@ def _DescribeLogEntry(entry, now):
         what = {"treasury_donation": "a donation of", "treasury_bill": "a bill for", "treasury_payment": "a payment of",
                 "treasury_correction": "a correction of"}.get(kind, "an entry of")
         text = f"{who} recorded {what} {amount} in the treasury: {d.get('description')}"
+    elif kind == "member_moved":
+        text = f"{who} moved, proved their new address, and is now in Group {d.get('to_group')}"
     elif kind == "steward_list_message":
         text = f"{who} wrote to the Stewards' list: {d.get('text')}"
     elif kind == "steward_left_list":

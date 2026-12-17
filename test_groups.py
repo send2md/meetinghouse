@@ -198,3 +198,22 @@ def test_a_tie_for_first_goes_to_a_second_vote_then_the_software_picks(tmp_path)
     split = groups.Split(conn, split_id)
     assert split["phase"] == "done" and split["result"]["tie_broken_by_software"]
     assert set(house.member_groups.values()) == {"AA", "AB"}
+
+
+def test_a_member_who_moves_proves_the_new_address_and_changes_group(client):
+    import persistence
+    from testkit import Join, PracticeCheck
+
+    test_client, app_module = client
+    jane, _ = Join(test_client, app_module, "janedoe", "Jane Doe")
+    app_module.house.member_groups[jane] = "AB"
+    persistence.SetMemberGroup(app_module.conn, jane, "AB")
+    test_client.post("/account/move", data={"town": "Ithaca", "zip": "14850", "country": "us", "provider": "practice"})
+    start = app_module.security.LatestIdSession(app_module.conn, jane, "move")
+    assert start is not None
+    page = test_client.post(f"/idcheck/practice/{start['id']}", data={"outcome": "approved"}, follow_redirects=True)
+    assert b"new address is proved" in page.data
+    member = app_module.security.GetMember(app_module.conn, jane)
+    assert (member["town"], member["zip"], member["country"]) == ("Ithaca", "14850", "US")
+    assert app_module.house.GroupOf(jane) == "A"  # no group has split, so Group A
+    assert persistence.LogEntriesOfKind(app_module.conn, "member_moved")

@@ -8,7 +8,7 @@
     <p><a class="button" href="{{ url_for('Join') }}">Continue</a></p>
   {% elif row['status'] == 'approved' %}
     <h1>You're in</h1>
-    <p>{% if row['purpose'] == 'join' %}Your ID check passed and your membership is active. Welcome.{% else %}Thank you: your membership is renewed for another year.{% endif %}</p>
+    <p>{% if row['purpose'] == 'join' %}Your ID check passed and your membership is active. Welcome.{% elif row['purpose'] == 'move' %}Your new address is proved. You are now in Group {{ house_group(row['participant_id']) }}, the group for your new area.{% else %}Thank you: your membership is renewed for another year.{% endif %}</p>
     <p><a class="button" href="{{ url_for('Dashboard') }}">Go to the Dashboard</a></p>
   {% elif row['status'] == 'duplicate' %}
     <h1>Already a member</h1>

@@ -605,3 +605,18 @@ def PlaceNewMember(house, conn, participant_id, spot):
         house.member_groups[participant_id] = group
         persistence.SetMemberGroup(conn, participant_id, group)
     return group
+
+
+def MoveMember(house, conn, participant_id, spot, now):
+    """A Member who has proved a new address goes to the group for their new
+    area: walk down the groups that have split, as for a new Member. A split
+    in progress doesn't hold them back: they appear on the map and are put
+    in the group anyway (the split places them when it finishes)."""
+    old = house.GroupOf(participant_id)
+    house.member_groups.pop(participant_id, None)
+    new = PlaceNewMember(house, conn, participant_id, spot)
+    if new == "A":
+        house.member_groups[participant_id] = "A"
+        persistence.SetMemberGroup(conn, participant_id, "A")
+    _Log(conn, "member_moved", now, participant_id=participant_id, from_group=old, to_group=new)
+    return new

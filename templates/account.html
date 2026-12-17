@@ -74,6 +74,18 @@
     <span class="muted">(public, as a rough spot on the map)</span></p>
   <p class="muted">Moving? Your town, postal code and country decide which local group you belong to, so they change only when you
     prove your new address with an ID check.</p>
+  <details>
+    <summary>I've moved</summary>
+    <form method="post" action="{{ url_for('AccountMove') }}">
+      <label>New town</label><input type="text" name="town" required>
+      <label>New postal code</label><input type="text" name="zip">
+      <label>Country (two letters, e.g. US)</label><input type="text" name="country" maxlength="2" required>
+      {% if providers %}{% include "_choose_provider.html" %}{% endif %}
+      <p class="muted">You'll prove the new address with the ID-check company, the same way as when you joined. Then you're moved to the
+        group for your new area, even if that group is in the middle of splitting.</p>
+      <p><input type="submit" value="Prove my new address"></p>
+    </form>
+  </details>
 </div>
 
 <p class="muted">Your user name is <strong>{{ username }}</strong>.</p>

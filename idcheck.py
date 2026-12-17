@@ -33,6 +33,7 @@ from typing import Optional
 JOIN = "join"
 RENEWAL = "renewal"
 RETAKE = "retake"  # a new live selfie after a face match (see facecheck.py)
+MOVE = "move"  # a Member who moves proves their new address
 
 APPROVED = "approved"
 DECLINED = "declined"
@@ -73,6 +74,7 @@ class DiditProvider:
     MEETINGHOUSE_DIDIT_WEBHOOK_SECRET   the webhook destination's secret
     MEETINGHOUSE_DIDIT_WORKFLOW_JOIN    workflow id: ID document + live selfie + face search
     MEETINGHOUSE_DIDIT_WORKFLOW_RENEWAL workflow id: live selfie matched to the stored face
+    MEETINGHOUSE_DIDIT_WORKFLOW_MOVE    workflow id: proof of a new address (default: the join workflow)
 
     The member's Meetinghouse id is sent as Didit's `vendor_data`, which
     Didit uses to link sessions and to find the same face joining twice.
@@ -90,6 +92,7 @@ class DiditProvider:
             RENEWAL: os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_RENEWAL", ""),
         }
         self.workflows[RETAKE] = os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_RETAKE", "") or self.workflows[RENEWAL]
+        self.workflows[MOVE] = os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_MOVE", "") or self.workflows[JOIN]
 
     # -- talking to Didit --
 
