@@ -47,6 +47,7 @@ import sameperson
 import security
 import stewards
 import tick_runner
+import treasury
 from meetinghouse import (
     RESTART_LIMIT,
     SETTING_LIMITS,
@@ -97,6 +98,7 @@ def Now():
 security.InitSchema(conn)
 stewards.InitSchema(conn)
 groups.InitSchema(conn)
+treasury.InitSchema(conn)
 security.EnsureStatusRows(conn, house, Now())
 persistence.ForgetRetiredProfileFields(conn)
 
@@ -1222,6 +1224,8 @@ def SubsectionView(name):
         "subsection.html", subsection=subsection, rows=rows, rule=house.current_rules[subsection],
         current_stewards=stewards.CurrentStewards(conn, now) if subsection is Subsection.RULES else [],
         open_steward_votes=stewards.OpenElections(conn) if subsection is Subsection.RULES else [],
+        treasury_summary=treasury.Summary(conn, now.date()) if subsection is Subsection.RULES else None,
+        money=treasury.Money,
     )
 
 
@@ -2304,6 +2308,11 @@ def _DescribeLogEntry(entry, now):
     elif kind == "group_split":
         sizes = d.get("sizes") or {}
         text = f"Group {d.get('group')} split: " + ", ".join(f"Group {k} ({v} Members)" for k, v in sizes.items())
+    elif kind.startswith("treasury_"):
+        amount = f"{(d.get('amount_cents') or 0) / 100:,.2f} {d.get('currency', '')}"
+        what = {"treasury_donation": "a donation of", "treasury_bill": "a bill for", "treasury_payment": "a payment of",
+                "treasury_correction": "a correction of"}.get(kind, "an entry of")
+        text = f"{who} recorded {what} {amount} in the treasury: {d.get('description')}"
     elif kind == "steward_list_message":
         text = f"{who} wrote to the Stewards' list: {d.get('text')}"
     elif kind == "steward_left_list":
@@ -2425,7 +2434,58 @@ def _DownloadExtras(now):
 
 
 def _TreasuryDownload():
-    return {}
+    now = Now()
+    return {
+        "treasury.csv": (
+            ["kind", "amount", "currency", "description", "due_date", "pays_bill", "recorded_by", "at"],
+            [[e["kind"], f"{e['amount_cents'] / 100:.2f}", treasury.Currency(), e["description"],
+              e["due_date"].isoformat() if e["due_date"] else "", e["bill_id"] or "",
+              downloads._Name(house, e["recorded_by"], now), e["at"].isoformat()] for e in treasury.Entries(conn)],
+        )
+    }
+
+
+def _IsSteward(participant_id, now):
+    return any(s["participant_id"] == participant_id for s in stewards.CurrentStewards(conn, now))
+
+
+@app.route("/treasury", methods=["GET", "POST"])
+def Treasury():
+    """The treasury's public record. Stewards write it down; everyone can read it."""
+    now = Now()
+    me = g.participant.id if g.participant else None
+    if request.method == "POST":
+        guard = RequireLogin()
+        if guard:
+            return guard
+        if not _IsSteward(me, now):
+            flash("Only a serving Steward can write in the treasury record.")
+            return redirect(url_for("Treasury"))
+        kind = request.form.get("kind", "")
+        try:
+            due = request.form.get("due_date", "").strip()
+            due_date = dt.date.fromisoformat(due) if due else None
+        except ValueError:
+            flash("Give the due date as a date.")
+            return redirect(url_for("Treasury"))
+        try:
+            amount = treasury.ParseAmount(request.form.get("amount"), allow_negative=kind == treasury.CORRECTION)
+            with LOCK:
+                treasury.Record(
+                    conn, kind, amount, request.form.get("description", ""), me, now,
+                    due_date=due_date, bill_id=request.form.get("bill_id") or None,
+                )
+            flash("Written in the treasury record and the public log.")
+        except treasury.TreasuryError as exc:
+            flash(str(exc))
+        return redirect(url_for("Treasury"))
+    summary = treasury.Summary(conn, now.date())
+    return render_template(
+        "treasury.html", summary=summary, money=treasury.Money, currency=treasury.Currency(),
+        is_steward=bool(me and _IsSteward(me, now)), fiscal_host=persistence.FiscalHost(conn),
+        recorder=lambda pid: downloads._Name(house, pid, now),
+        bills={e["id"]: e for e in summary["entries"] if e["kind"] == treasury.BILL},
+    )
 
 
 @app.route("/download")

@@ -16,6 +16,14 @@
     {% for e in open_steward_votes %}<strong><a href="{{ url_for('StewardVote', election_id=e.id) }}">A Steward Vote is open{% if e.phase == 'volunteering' %}: volunteers wanted{% endif %}</a></strong>.{% endfor %}
     <a href="{{ url_for('StewardsPage') }}">Stewards and Steward Votes</a></p>
 </div>
+<div class="card">
+  <h3>The treasury</h3>
+  <p>Balance: <strong>{{ money(treasury_summary.balance) }}</strong>.
+    {% if treasury_summary.next_bill %}Next bill due: <strong>{{ treasury_summary.next_bill.description }}</strong>,
+      {{ money(treasury_summary.next_bill.owing) }}, on {{ treasury_summary.next_bill.due_date|day }}{% if treasury_summary.next_bill.overdue %} <strong>(overdue)</strong>{% endif %}.
+    {% else %}No bills waiting.{% endif %}
+    <a href="{{ url_for('Treasury') }}">Every donation and bill</a></p>
+</div>
 {% endif %}
 <div class="card">
   {% if rows %}
