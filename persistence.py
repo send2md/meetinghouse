@@ -385,7 +385,7 @@ def _NotesFromJson(raw):
 
 _EXTRA_FIELDS = (
     "vote_kind", "choices", "seats", "points", "outcome", "withdrawn", "description_removed_by",
-    "also_same_as", "round", "previous_round_id", "evidence",
+    "also_same_as", "round", "previous_round_id", "evidence", "tie_reruns",
 )
 
 

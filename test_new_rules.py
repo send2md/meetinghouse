@@ -47,10 +47,27 @@ def test_ranked_choice_winner_needs_the_forum_approval_of_all_ballots():
     assert topic.result is PollResult.PASSED and topic.outcome["winners"] == ["Hall"]
 
 
+def test_a_ranked_choice_tie_reopens_the_vote_then_names_all_tied_winners():
+    house, people = CreateHouseWithParticipants(10)
+    topic = _RankedTopic(house, people)
+    ballots = [["Library", "Hall"]] * 4 + [["Hall", "Library"]] * 4 + [["Park", "Hall"]] * 1 + [["Park", "Library"]] * 1
+    for person, ranking in zip(people, ballots):
+        house.CastBallot(topic.id, person.id, "My reason.", START, ranking=ranking)
+    standing = house.BallotStanding(topic, START)
+    assert set(standing["tied"]) == {"Library", "Hall"} and standing["tied_share"] == 1.0
+    first_close = START + topic.rules.min_life + topic.rules.quiet_time
+    assert house.Tick(first_close) == []  # not closed: a second Vote among the tied choices
+    assert not topic.closed and topic.tie_reruns == 1 and topic.choices == ["Library", "Hall"]
+    assert house.Tick(first_close + topic.rules.quiet_time - Days(1)) == []  # another Seasoning Time
+    house.Tick(first_close + topic.rules.quiet_time)
+    assert topic.closed and topic.result is PollResult.PASSED
+    assert topic.outcome["winners"] == ["Library", "Hall"]  # still tied: all the tied winners
+
+
 def test_ranked_choice_fails_below_the_forum_approval():
     house, people = CreateHouseWithParticipants(10)
     topic = _RankedTopic(house, people)
-    ballots = [["Library"]] * 4 + [["Hall"]] * 4 + [["Park"]] * 2
+    ballots = [["Library"]] * 4 + [["Hall"]] * 3 + [["Park"]] * 3
     for person, ranking in zip(people, ballots):
         house.CastBallot(topic.id, person.id, "My reason.", START, ranking=ranking)
     assert house.BallotStanding(topic, START)["share"] == 0.4

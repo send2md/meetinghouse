@@ -31,3 +31,13 @@ def test_three_seats_in_order_of_support():
 
 def test_no_ballots_still_chooses_in_the_order_they_came_forward():
     assert Count([], ["a", "b", "c"])["winners"] == ["a"]
+
+
+def test_a_tie_that_decides_the_winner_is_reported():
+    result = Count([["a"], ["b"], ["a"], ["b"]], ["a", "b"], to_end=True)
+    assert set(result["tied"]) == {"a", "b"} and result["tied_counting"] == 4
+
+
+def test_a_tie_among_losers_is_not_reported():
+    result = Count([["a"], ["a"], ["a"], ["b"], ["c"]], ["a", "b", "c"], to_end=True)
+    assert result["winners"] == ["a"] and result["tied"] == []

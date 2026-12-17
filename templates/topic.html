@@ -87,6 +87,9 @@
   {% if topic.vote_kind == 'ranked' %}
   <p>Answered by <a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a>: {{ topic.seats }} of these {{ topic.choices|length }} choices will win.
     {% if topic.subsection.value == "Forum" %}The winners need {{ topic.rules.approval_fraction|pct }} of all the ballots, the Forum's Approval.{% endif %}</p>
+  {% if topic.tie_reruns and not topic.closed %}<p class="notice">The first count was tied, so this is a second Vote among the tied choices only.
+    It stays open until no ballot has changed for a Seasoning Time. If it is tied again, all the tied choices are announced as winners.
+    Your earlier ballot still counts unless you change it.</p>{% endif %}
   {% elif topic.vote_kind == 'points' %}
   <p>Answered by <a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a>: each Voter gives up to {{ topic.points }} points among these choices. There is no winner; the totals are the answer.</p>
   {% endif %}

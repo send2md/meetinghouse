@@ -2161,6 +2161,8 @@ def _DescribeLogEntry(entry, now):
         text = f"{who} commented in {title}"
     elif kind == "topic_closed":
         text = f"{title} closed: {d.get('result')}"
+    elif kind == "ranked_tie_rerun":
+        text = f"{title} was tied, so its Vote is open again among the tied choices: {', '.join(d.get('choices') or [])}"
     elif kind == "rule_changed":
         setting = _SETTING_NAMES.get(d.get("setting"), d.get("setting"))
         old, new = d.get("old"), d.get("new")
@@ -2208,6 +2210,8 @@ def _DescribeLogEntry(entry, now):
     elif kind == "group_split":
         sizes = d.get("sizes") or {}
         text = f"Group {d.get('group')} split: " + ", ".join(f"Group {k} ({v} Members)" for k, v in sizes.items())
+    elif kind == "split_vote_tied":
+        text = f"The Vote on how to split Group {d.get('group')} was tied, so a second Vote is open among the {d.get('ways')} tied ways"
     elif kind == "split_not_possible":
         text = f"Group {d.get('group')} couldn't split: there was no valid way"
     elif kind == "group_flagged":

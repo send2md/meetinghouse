@@ -524,7 +524,25 @@ def _Finish(house, conn, split, now, spot_of):
     count = ranked.Count(ballots, [c["id"] for c in choices], seats=1, to_end=True)
     final = count["rounds"][-1]["counts"] if count["rounds"] else {}
     share = final.get(count["winners"][0], 0) / len(ballots) if ballots else 0.0
-    if share < house.current_rules[Subsection.RULES].approval_fraction - 1e-9:
+    if count["tied"] and ballots:
+        share = count["tied_counting"] / len(ballots)
+    approval = house.current_rules[Subsection.RULES].approval_fraction
+    if count["tied"] and share >= approval - 1e-9 and not split["result"].get("tie_rerun"):
+        # A tie for first: the tied ways are all that are listed for a second
+        # Vote. If they tie again, the software's count picks one of them.
+        tied = set(count["tied"])
+        for choice in choices:
+            if choice["id"] not in tied:
+                conn.execute("DELETE FROM split_choices WHERE id = ?", (choice["id"],))
+        conn.execute("DELETE FROM split_ballots WHERE split_id = ?", (split["id"],))
+        conn.execute(
+            "UPDATE splits SET voting_started = ?, last_change = ?, result_json = ? WHERE id = ?",
+            (_Iso(now), _Iso(now), json.dumps({"tie_rerun": True, "tied": sorted(tied), "at": _Iso(now)}), split["id"]),
+        )
+        conn.commit()
+        _Log(conn, "split_vote_tied", now, split_id=split["id"], group=split["group_name"], ways=len(tied))
+        return
+    if share < approval - 1e-9:
         # Short of the Rules Approval: the group doesn't split yet. Members can
         # suggest more ways, and the Ranked Choice Vote runs again.
         conn.execute("DELETE FROM split_ballots WHERE split_id = ?", (split["id"],))
@@ -537,6 +555,8 @@ def _Finish(house, conn, split, now, spot_of):
         return
     winner = next(c for c in choices if c["id"] == count["winners"][0])
     result.update(winner=winner["id"], rounds=count["rounds"])
+    if count["tied"]:
+        result["tie_broken_by_software"] = True
     circles = split["circles"]
     first = set(winner["first_half"])
     northmost = 0  # circles are numbered north to south

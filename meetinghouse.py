@@ -467,6 +467,9 @@ class Topic:
     outcome: dict = field(default_factory=dict)
     # Withdrawn: its Initiator was Dismissed before anyone else took part.
     withdrawn: bool = False
+    # Ranked Choice: how many times a tie re-opened the Vote among the tied
+    # choices (once at most; a second tie names all the tied winners).
+    tie_reruns: int = 0
     # The Jury Conversation whose Dismissal took the Initiator's opening words off.
     description_removed_by: Optional[str] = None
     # Same-person checks: everyone else whose face matched, which round this is,
@@ -1195,6 +1198,8 @@ class Meetinghouse:
                 "ballots": len(ballots),
                 "winners": counted["winners"],
                 "share": share,
+                "tied": counted["tied"],
+                "tied_share": counted["tied_counting"] / len(ballots),
                 "rounds": counted["rounds"],
                 "final": final,
                 "first": counted["rounds"][0]["counts"] if counted["rounds"] else {},
@@ -1262,7 +1267,8 @@ class Meetinghouse:
             return PollResult.PASSED if voters else PollResult.FAILED
         if topic.vote_kind == RANKED:
             standing = self.BallotStanding(topic, now)
-            if standing["winners"] and standing["share"] >= topic.rules.approval_fraction - _EPSILON:
+            share = standing["tied_share"] if standing["tied"] else standing["share"]
+            if standing["winners"] and share >= topic.rules.approval_fraction - _EPSILON:
                 return PollResult.PASSED
             return PollResult.FAILED
 
@@ -1291,18 +1297,39 @@ class Meetinghouse:
         ordered = sorted(self.topics.values(), key=lambda t: t.subsection is not Subsection.JURY)
         for topic in ordered:
             if self._EligibleForClosure(topic, now):
-                self._CloseTopic(topic, now)
-                newly_closed.append(topic)
+                if self._CloseTopic(topic, now) is not False:
+                    newly_closed.append(topic)
         return newly_closed
+
+    def _RerunTie(self, topic, now):
+        """A Forum Ranked Choice tie that met the Approval re-opens the Vote:
+        only the choices still standing, the tied ones among them, are offered,
+        and it stays open until another Seasoning Time passes. Ballots stand,
+        counted among those choices, and anyone may Vote again."""
+        standing = self.BallotStanding(topic, now)
+        remaining = [c for c in topic.choices if c in set(standing["winners"]) | set(standing["tied"])]
+        topic.choices = remaining
+        topic.tie_reruns += 1
+        topic.last_activity_at = now
+        self._Log("ranked_tie_rerun", now, topic_id=topic.id, choices=remaining)
 
     def _CloseTopic(self, topic, now):
         """Evaluate, close, and apply the side effects of a decided Topic."""
+        if topic.vote_kind == RANKED and topic.subsection is Subsection.FORUM and not topic.tie_reruns:
+            standing = self.BallotStanding(topic, now)
+            if standing["tied"] and self.Evaluate(topic, now) is PollResult.PASSED:
+                self._RerunTie(topic, now)
+                return False
         topic.result = self.Evaluate(topic, now)
         if topic.same_as_id:
             topic.outcome = {"same_person": self.SamePersonAnswer(topic, now), **self.SamePersonCounts(topic, now)}
         elif topic.IsBallot():
             standing = self.BallotStanding(topic, now)
             standing.pop("rounds", None)
+            if standing.get("tied"):
+                # Still tied after the second Vote: all the tied winners are announced.
+                standing["winners"] = [c for c in topic.choices if c in set(standing["winners"]) | set(standing["tied"])]
+                standing["share"] = standing["tied_share"]
             topic.outcome = standing
         topic.closed = True
         topic.closed_at = now
@@ -1310,7 +1337,7 @@ class Meetinghouse:
             {"winners": topic.outcome.get("winners")} if topic.vote_kind == RANKED else {}))
 
         if topic.result is not PollResult.PASSED:
-            return
+            return True
         if topic.subsection is Subsection.RULES:
             self._ApplyRuleChange(topic, now)
         if topic.subsection is Subsection.JURY and not topic.same_as_id:
