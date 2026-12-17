@@ -210,3 +210,54 @@ def test_a_steward_vote_short_of_the_approval_chooses_nobody_and_opens_again(tmp
     assert stewards.Stewards(conn) == []
     (again,) = stewards.OpenElections(conn)
     assert again["seats"] == 1 and again["phase"] == "volunteering"
+
+
+def _Outgoing_And_New(conn, p):
+    end = T0 + dt.timedelta(days=365)
+    conn.execute(
+        "INSERT INTO stewards (id, participant_id, starts_at, ends_at, election_id) VALUES ('old', ?, ?, ?, 'e0')",
+        (p[0], T0.isoformat(), end.isoformat()),
+    )
+    conn.execute(
+        "INSERT INTO stewards (id, participant_id, starts_at, ends_at, election_id, replaces_id) VALUES ('new', ?, ?, ?, 'e1', 'old')",
+        (p[1], end.isoformat(), (end + dt.timedelta(days=365)).isoformat()),
+    )
+    conn.commit()
+    return end
+
+
+def test_the_outgoing_steward_stays_two_weeks_with_the_new_one(tmp_path):
+    house, conn, p = _Setup(tmp_path)
+    end = _Outgoing_And_New(conn, p)
+    during = {s["participant_id"]: s for s in stewards.CurrentStewards(conn, end + dt.timedelta(days=10))}
+    assert set(during) == {p[0], p[1]} and during[p[0]]["handing_over"]
+    after = stewards.CurrentStewards(conn, end + stewards.HANDOVER)
+    assert [s["participant_id"] for s in after] == [p[1]]
+
+
+def test_the_stewards_list_is_emailed_logged_and_left_by_the_outgoing_steward(tmp_path):
+    house, conn, p = _Setup(tmp_path)
+    end = _Outgoing_And_New(conn, p)
+    before = end - dt.timedelta(days=30)
+    assert set(stewards.ListMembers(conn, before)) == {p[0], p[1]}  # the new Steward joins the list once chosen
+    sent = []
+    stewards.PostToList(house, conn, p[0], "The hosting bill is due on the 3rd.", before, send=lambda *a: sent.append(a))
+    assert [s[0] for s in sent] == [p[1]] and "hosting bill" in sent[0][2]
+    assert [e["data"]["text"] for e in persistence.LogEntriesOfKind(conn, "steward_list_message")] == ["The hosting bill is due on the 3rd."]
+    try:
+        stewards.PostToList(house, conn, p[2], "Hello", before)
+        assert False
+    except stewards.StewardError:
+        pass
+    try:
+        stewards.LeaveList(conn, p[0], before)  # not during the handover yet
+        assert False
+    except stewards.StewardError:
+        pass
+    stewards.LeaveList(conn, p[0], end + dt.timedelta(days=3))
+    assert set(stewards.ListMembers(conn, end + dt.timedelta(days=4))) == {p[1]}
+
+
+def test_the_stewards_list_page_is_public(client):
+    test_client, _ = client
+    assert b"Stewards' list" in test_client.get("/stewards/list").data

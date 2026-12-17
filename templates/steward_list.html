@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Stewards' list — Meetinghouse{% endblock %}
+{% block content %}
+<h1>The Stewards' list</h1>
+<p>The Stewards write to each other here, with a newly chosen Steward and, for about two weeks after a new Steward starts,
+  the outgoing one. Each message is emailed to the others, goes in the <a href="{{ url_for('PublicLog') }}">public log</a>
+  and shows in the Daily Summary, so everyone can read it. <strong>Never write passwords or account keys here</strong>:
+  they are held with the Fiscal Host. <a href="{{ url_for('StewardsPage') }}">The Stewards</a></p>
+
+<div class="card">
+  <h3>On the list now</h3>
+  {% if not members %}<p class="muted">Nobody yet: there are no Stewards.</p>{% endif %}
+  {% for m in members %}
+    <p>{{ m.person.name }} <span class="muted">{% if m.starting %}— starts {{ m.starts_at|day }}{% elif m.handing_over %}— outgoing, handing over until {{ m.handover_ends|day }}{% elif m.extended %}— staying on until the next Steward starts{% else %}— until {{ m.ends_at|day }}{% endif %}</span></p>
+  {% endfor %}
+</div>
+
+{% if on_list %}
+<div class="card">
+  <form method="post">
+    <label for="text">Write to the Stewards' list (everyone can read it)</label>
+    <textarea id="text" name="text" rows="4" required></textarea>
+    <button type="submit">Send</button>
+  </form>
+  {% if can_leave %}
+  <form method="post" class="inline">
+    <input type="hidden" name="leave" value="1">
+    <p class="muted">You are the outgoing Steward. When you feel the new Steward is ready, you can leave the list.</p>
+    <button type="submit">Leave the Stewards' list</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Messages</h3>
+  {% if not messages %}<p class="muted">None yet.</p>{% endif %}
+  {% for m in messages %}
+    <p><strong>{{ m.person.name }}</strong> <span class="muted">{{ m.at|day }}</span><br>{{ m.text }}</p>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -2,7 +2,7 @@
 {% block title %}Stewards — Meetinghouse{% endblock %}
 {% block content %}
 <h1>Stewards</h1>
-<p>Three Stewards keep the lights on: they pay for the hosting and the meetinghouse.ai name, and keep the server running.
+<p>Three Stewards keep the lights on: they pay for the hosting, the Fiscal Host and the meetinghouse.ai name, and keep the server running.
   They have no other powers. A Stewardship lasts a year, nobody serves twice, and a new Steward is chosen every four months
   by a Steward Vote in the Rules Committee. <a href="{{ url_for('Design') }}">How Meetinghouse works</a></p>
 
@@ -14,7 +14,7 @@
     <figure class="steward">
       <img src="{{ url_for('MemberPhoto', participant_id=s.person.id) }}" alt="Photo of {{ s.person.name }}">
       <figcaption><strong>{{ s.person.name }}</strong>{% if s.person.town %}<br>{{ s.person.town }}{% endif %}<br>
-        <span class="muted">{% if s.extended %}stays on until the next Steward starts{% else %}until {{ s.ends_at|day }}{% endif %}</span></figcaption>
+        <span class="muted">{% if s.handing_over %}outgoing, handing over until {{ s.handover_ends|day }}{% elif s.extended %}stays on until the next Steward starts{% else %}until {{ s.ends_at|day }}{% endif %}</span></figcaption>
     </figure>
     {% endfor %}
   </div>
@@ -22,6 +22,8 @@
   <p class="muted">No Stewards yet. The first Steward Vote opens a year after Meetinghouse opens to Members{% if launched %}, on {{ (launched + first_after)|day }}{% endif %}. Until then, Meetinghouse's founder pays the bills.</p>
   {% endif %}
 </div>
+
+<p><a href="{{ url_for('StewardsList') }}">The Stewards' list</a>: what the Stewards write to each other, open to everyone.</p>
 
 <div class="card">
   <h3>Steward Votes</h3>

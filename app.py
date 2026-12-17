@@ -1837,6 +1837,42 @@ def StewardsPage():
     )
 
 
+def _EmailMember(participant_id, subject, body):
+    member = security.GetMember(conn, participant_id)
+    if member and member["email"]:
+        mailer.Send(member["email"], subject, body + "\n\nThis message is also in Meetinghouse's public log and Daily Summary.")
+
+
+@app.route("/stewards/list", methods=["GET", "POST"])
+def StewardsList():
+    """The Stewards' list: public to read, like everything said on it."""
+    now = Now()
+    me = g.participant.id if g.participant else None
+    if request.method == "POST":
+        guard = RequireLogin()
+        if guard:
+            return guard
+        try:
+            with LOCK:
+                if request.form.get("leave"):
+                    stewards.LeaveList(conn, me, now)
+                    flash("You've left the Stewards' list. Thank you for your Stewardship.")
+                else:
+                    stewards.PostToList(house, conn, me, request.form.get("text", ""), now, send=_EmailMember)
+                    flash("Sent to the Stewards' list.")
+        except stewards.StewardError as exc:
+            flash(str(exc))
+        return redirect(url_for("StewardsList"))
+    members = stewards.ListMembers(conn, now)
+    return render_template(
+        "steward_list.html",
+        members=[dict(m, person=_PersonCard(pid)) for pid, m in members.items()],
+        messages=[dict(m, person=_PersonCard(m["participant_id"])) for m in reversed(stewards.ListMessages(conn))],
+        on_list=me in members,
+        can_leave=bool(me in members and members[me].get("handing_over")),
+    )
+
+
 @app.route("/stewards/vote/<election_id>")
 def StewardVote(election_id):
     now = Now()
@@ -2210,6 +2246,10 @@ def _DescribeLogEntry(entry, now):
     elif kind == "group_split":
         sizes = d.get("sizes") or {}
         text = f"Group {d.get('group')} split: " + ", ".join(f"Group {k} ({v} Members)" for k, v in sizes.items())
+    elif kind == "steward_list_message":
+        text = f"{who} wrote to the Stewards' list: {d.get('text')}"
+    elif kind == "steward_left_list":
+        text = f"{who} left the Stewards' list, handing over to the new Steward"
     elif kind == "split_vote_tied":
         text = f"The Vote on how to split Group {d.get('group')} was tied, so a second Vote is open among the {d.get('ways')} tied ways"
     elif kind == "split_not_possible":
@@ -2307,7 +2347,8 @@ def Summary():
         return guard
     summary = house.DailySummary(g.participant.id, Now())
     return render_template(
-        "summary.html", summary=summary, fingerprint=_TodaysFingerprint(Now()), open_steward_votes=stewards.OpenElections(conn)
+        "summary.html", summary=summary, fingerprint=_TodaysFingerprint(Now()), open_steward_votes=stewards.OpenElections(conn),
+        steward_messages=[dict(m, person=_PersonCard(m["participant_id"])) for m in stewards.ListMessages(conn, since=Now() - dt.timedelta(days=1))],
     )
 
 

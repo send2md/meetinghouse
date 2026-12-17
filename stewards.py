@@ -22,9 +22,16 @@ The site runs each Steward Vote by itself:
 4. Either Vote stays open at least a Minimum Life (3 weeks) and closes once
    no ballot has changed for a Seasoning Time. Only each Member's first 5
    ballots restart that clock.
-5. A new Steward starts the day the outgoing Steward's year ends. Each
-   volunteer who wasn't chosen gets a thank-you, once, with a check box to
-   stand again next time.
+5. A new Steward starts the day the outgoing Steward's year ends, and the
+   outgoing Steward stays on about two more weeks (HANDOVER) so the new one
+   can learn the job. Each volunteer who wasn't chosen gets a thank-you, once,
+   with a check box to stand again next time.
+
+The Stewards' list: the Stewards, the newly chosen Steward and, during the
+handover, the outgoing one write to each other there. Every message is emailed
+to the others, goes in the public log and shows in the Daily Summary, so
+passwords and account keys never go to it. The outgoing Steward can leave the
+list once they feel the new one is ready.
 """
 
 from __future__ import annotations
@@ -45,6 +52,7 @@ LEAD = dt.timedelta(days=90)  # a Steward Vote opens three months before a Stewa
 VOLUNTEERING = dt.timedelta(weeks=3)
 ASK_AGAIN = dt.timedelta(weeks=1)
 FIRST_VOTE_AFTER = dt.timedelta(days=365)
+HANDOVER = dt.timedelta(weeks=2)  # the outgoing Steward stays on after the new one starts
 RESTART_LIMIT = 5
 THANK_YOU = (
     "Thank you so much for volunteering for this critical position. "
@@ -104,6 +112,16 @@ CREATE TABLE IF NOT EXISTS steward_comments (
     election_id TEXT NOT NULL,
     participant_id TEXT NOT NULL,
     text TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS steward_list (
+    id TEXT PRIMARY KEY,
+    participant_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS steward_list_left (
+    steward_id TEXT PRIMARY KEY,
     at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS steward_thanks (
@@ -170,7 +188,8 @@ def Stewards(conn):
 
 def CurrentStewards(conn, now):
     """The Stewards serving now. One whose year is over stays on until whoever
-    replaces them starts (a short extension while volunteers are found)."""
+    replaces them starts (a short extension while volunteers are found), and
+    then about two weeks more (HANDOVER), so the new Steward can learn the job."""
     everyone = Stewards(conn)
     serving = []
     for s in everyone:
@@ -182,7 +201,68 @@ def CurrentStewards(conn, now):
         successor = next((t for t in everyone if t["replaces_id"] == s["id"]), None)
         if successor is None or successor["starts_at"] > now:
             serving.append(dict(s, extended=True))
+        elif now < successor["starts_at"] + HANDOVER:
+            serving.append(dict(s, handing_over=True, handover_ends=successor["starts_at"] + HANDOVER))
     return serving
+
+
+# --- The Stewards' list ---------------------------------------------------------
+
+
+def ListMembers(conn, now):
+    """Who is on the Stewards' list now: the serving Stewards (an outgoing one
+    until they leave it or their handover ends) and anyone chosen who hasn't
+    started yet. Returns {participant id: steward row}."""
+    InitSchema(conn)
+    left = {r["steward_id"] for r in conn.execute("SELECT steward_id FROM steward_list_left")}
+    members = {}
+    for s in CurrentStewards(conn, now):
+        if s.get("handing_over") and s["id"] in left:
+            continue
+        members[s["participant_id"]] = s
+    for s in Stewards(conn):
+        if s["starts_at"] > now:
+            members.setdefault(s["participant_id"], dict(s, starting=True))
+    return members
+
+
+def ListMessages(conn, since=None):
+    InitSchema(conn)
+    rows = conn.execute("SELECT * FROM steward_list ORDER BY at, rowid").fetchall()
+    messages = [dict(r, at=_Time(r["at"])) for r in rows]
+    return [m for m in messages if since is None or m["at"] >= since]
+
+
+def PostToList(house, conn, participant_id, text, now, send=None):
+    """A Steward writes to the list: stored, put in the public log, and emailed
+    to everyone else on the list (by `send(participant_id, subject, body)`)."""
+    members = ListMembers(conn, now)
+    if participant_id not in members:
+        raise StewardError("Only the Stewards, and a newly chosen Steward, can write to the Stewards' list.")
+    text = (text or "").strip()
+    if not text:
+        raise StewardError("Write a message first.")
+    conn.execute(
+        "INSERT INTO steward_list (id, participant_id, text, at) VALUES (?, ?, ?, ?)",
+        (str(uuid.uuid4()), participant_id, text, _Iso(now)),
+    )
+    conn.commit()
+    _Log(conn, "steward_list_message", now, participant_id=participant_id, text=text)
+    if send:
+        name = house.participants[participant_id].name if participant_id in house.participants else "A Steward"
+        for other in members:
+            if other != participant_id:
+                send(other, f"Stewards' list: a message from {name}", text)
+
+
+def LeaveList(conn, participant_id, now):
+    """The outgoing Steward leaves the list when they feel the new one is ready."""
+    member = ListMembers(conn, now).get(participant_id)
+    if member is None or not member.get("handing_over"):
+        raise StewardError("Only the outgoing Steward, during the handover, can leave the Stewards' list.")
+    conn.execute("INSERT OR IGNORE INTO steward_list_left (steward_id, at) VALUES (?, ?)", (member["id"], _Iso(now)))
+    conn.commit()
+    _Log(conn, "steward_left_list", now, participant_id=participant_id)
 
 
 def Volunteers(conn, election_id, include_withdrawn=False):
