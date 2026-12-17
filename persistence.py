@@ -846,3 +846,9 @@ def FiscalHost(conn):
         return None
     latest = max(entries, key=lambda e: e["seq"])
     return {"name": latest["data"].get("name"), "url": latest["data"].get("url", ""), "at": latest["at"]}
+
+
+def Launched(conn):
+    """Whether Meetinghouse has launched (see launch.py): after that there are
+    no administrator powers at all."""
+    return bool(LogEntriesOfKind(conn, "site_launched"))

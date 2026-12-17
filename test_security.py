@@ -377,3 +377,16 @@ def test_didit_decisions_are_interpreted(monkeypatch):
     approved = {"status": "Approved", "session_id": "d1", "id_verifications": [{"issuing_state_name": "United States"}]}
     result = provider.Interpret("s", idcheck.JOIN, approved)
     assert result.outcome == idcheck.APPROVED and result.country == "United States" and result.reference == "d1"
+
+
+def test_launching_removes_the_admin_pages_for_good(client):
+    import launch
+
+    test_client, app_module = client
+    assert test_client.get("/admin/login").status_code == 200
+    assert launch.Launch(app_module.conn, app_module.Now())
+    assert not launch.Launch(app_module.conn, app_module.Now())  # once only
+    assert test_client.get("/admin/login").status_code == 404
+    assert test_client.post("/admin/login", data={"password": "admin"}).status_code == 404
+    assert test_client.get("/admin").status_code == 404
+    assert test_client.post("/admin/tick").status_code == 404

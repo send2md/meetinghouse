@@ -223,6 +223,8 @@ def RequireLogin():
 
 
 def RequireAdmin():
+    if persistence.Launched(conn):
+        abort(404)  # launched: no administrator powers at all (see launch.py)
     if not session.get("is_admin"):
         flash("Admin login required.")
         return redirect(url_for("AdminLogin"))
@@ -2337,6 +2339,8 @@ def _DescribeLogEntry(entry, now):
         what = {"treasury_donation": "a donation of", "treasury_bill": "a bill for", "treasury_payment": "a payment of",
                 "treasury_correction": "a correction of"}.get(kind, "an entry of")
         text = f"{who} recorded {what} {amount} in the treasury: {d.get('description')}"
+    elif kind == "site_launched":
+        text = "Meetinghouse launched: the last administrator powers were removed for good"
     elif kind == "member_moved":
         text = f"{who} moved, proved their new address, and is now in Group {d.get('to_group')}"
     elif kind == "steward_list_message":
@@ -2567,6 +2571,8 @@ def Summary():
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def AdminLogin():
+    if persistence.Launched(conn):
+        abort(404)  # launched: no administrator powers at all (see launch.py)
     if request.method == "POST":
         locked = security.LockedUntil(conn, "admin", Now())
         if locked:
