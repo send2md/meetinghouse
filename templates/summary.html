@@ -25,6 +25,16 @@
 </div>
 {% endfor %}
 
+{% if steward_messages %}
+<div class="card">
+  <h3>The Stewards' list</h3>
+  {% for m in steward_messages %}
+    <p><strong>{{ m.person.name }}</strong>: {{ m.text }}</p>
+  {% endfor %}
+  <p class="muted"><a href="{{ url_for('StewardsList') }}">Everything on the Stewards' list</a></p>
+</div>
+{% endif %}
+
 {% for e in open_steward_votes %}
 <div class="card notice">
   <h3>Steward Vote</h3>

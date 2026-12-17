@@ -46,7 +46,9 @@ def test_form_expires_after_a_year():
     alice = house.RegisterParticipant("Alice")
     alice.SignForm(signed_date=START.date())
     assert alice.IsParticipant(START + Days(300))
-    assert not alice.IsParticipant(START + Days(366))
+    assert alice.IsParticipant(START + Days(366))  # the year is up: 3 more weeks to renew
+    assert alice.IsParticipant(START + Days(365 + 21))
+    assert not alice.IsParticipant(START + Days(365 + 22))
 
 
 def test_cannot_act_without_current_form():
@@ -368,7 +370,7 @@ def test_rule_changes_are_one_small_step_within_limits():
     except DuplicateTopic as exc:
         assert exc.existing_topic_id == first.id
         assert "already an open Conversation about Jury Approval" in str(exc)
-    Propose(Subsection.JURY, "voter_fraction", 0.52)  # a different setting is fine
+    Propose(Subsection.JURY, "voter_fraction", 0.21)  # a different setting is fine
 
 
 def test_software_change_topic():

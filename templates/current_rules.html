@@ -37,7 +37,27 @@
   </table>
   <p class="muted">Each Vote can move a number by at most 5% of its current value, or 5% of what is left up to 100%,
     whichever is smaller, in tenths of a percent. So a number can come closer and closer to 0% or 100%, but never reach them.</p>
-  <p class="muted">Contacters are the Members who have touched a Conversation: opened it, posted a Comment or Voted.
+  <p class="muted">Contacters are the Members who have Contacted a Conversation: opened a message in it, posted a Comment or Voted.
     Threshold = Voters ÷ Contacters. Approval = Votes in favor ÷ all Votes; in the Forum Committee, Abstain counts in favor.</p>
+</div>
+
+<div class="card">
+  <h3>Approved ID-check companies</h3>
+  {% if not companies %}<p class="muted">None yet. The starting list will be chosen just before launch.</p>{% endif %}
+  <ul>
+    {% for c in companies %}<li>{{ c.label }}{% if not c.connected %} <span class="muted">— approved; waiting for a Steward to open the account</span>{% endif %}</li>{% endfor %}
+  </ul>
+  <p class="muted">A Yes-or-No Rules Vote adds or removes one company at a time; the list holds at most {{ max_companies }}.
+    Start one from <a href="{{ url_for('NewTopic', name='rules') }}">a new Rules Conversation</a>.</p>
+</div>
+
+<div class="card">
+  <h3>The Fiscal Host</h3>
+  {% if fiscal_host %}
+    <p><strong>{% if fiscal_host.url %}<a href="{{ fiscal_host.url }}">{{ fiscal_host.name }}</a>{% else %}{{ fiscal_host.name }}{% endif %}</strong>,
+      chosen by a Rules Vote on {{ fiscal_host.at[:10] }}. It holds Meetinghouse's money, hosting account and domain name, with the Stewards as its contacts.</p>
+  {% else %}
+    <p class="muted">Not chosen yet. A Yes-or-No Rules Vote chooses it.</p>
+  {% endif %}
 </div>
 {% endblock %}

@@ -212,14 +212,20 @@ def _EmailOf(conn, participant_id):
     return member["email"] if member is not None and member["email"] else ""
 
 
-def KeepFacePrint(house, participant_id):
+FACE_PRINT_AFTER_LEAVING = dt.timedelta(days=30)
+
+
+def KeepFacePrint(house, participant_id, now):
     """Whether to keep someone's face print. Always for a Member; for someone
-    who left, only while a Jury Conversation about them is open, or a
-    Dismissal decided after they left is still to be served."""
+    who left, for 30 days after they left, and longer while a Jury
+    Conversation about them is open, or a Dismissal decided after they left
+    is still to be served."""
     participant = house.participants.get(participant_id)
     if participant is None:
         return False
     if not participant.HasLeft():
+        return True
+    if now - participant.left_at < FACE_PRINT_AFTER_LEAVING:
         return True
     if any(t.target_participant_id == participant_id and not t.closed for t in house.topics.values()):
         return True
@@ -229,7 +235,7 @@ def KeepFacePrint(house, participant_id):
 def ForgetFacePrints(house, conn, now):
     """Delete the face prints nothing needs any more (see KeepFacePrint)."""
     for participant_id in list(security.FacePrints(conn)):
-        if not KeepFacePrint(house, participant_id):
+        if not KeepFacePrint(house, participant_id, now):
             security.SetFacePrint(conn, participant_id, "")
 
 

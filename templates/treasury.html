@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}The treasury — Meetinghouse{% endblock %}
+{% block content %}
+<h1>The treasury</h1>
+<p>Meetinghouse's money is held by its Fiscal Host{% if fiscal_host %}, {% if fiscal_host.url %}<a href="{{ fiscal_host.url }}">{{ fiscal_host.name }}</a>{% else %}{{ fiscal_host.name }}{% endif %}{% else %} (not chosen yet){% endif %}.
+  The Stewards keep this record of it: every donation and every bill is public, and each entry also goes in the
+  <a href="{{ url_for('PublicLog') }}">public log</a>. Nothing is ever deleted; a mistake is fixed with a correction.
+  Spending other than the routine bills is decided in the Forum Committee.</p>
+
+<div class="card">
+  <h3>Balance: {{ money(summary.balance) }}</h3>
+  {% if summary.unpaid %}
+  <table>
+    <tr><th>Bill</th><th>Owing</th><th>Due</th></tr>
+    {% for b in summary.unpaid %}<tr><td>{{ b.description }}</td><td>{{ money(b.owing) }}</td><td>{{ b.due_date|day }}{% if b.overdue %} <strong>(overdue)</strong>{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">No bills waiting.</p>{% endif %}
+</div>
+
+{% if is_steward %}
+<div class="card">
+  <h3>Write in the record (Stewards only)</h3>
+  <form method="post">
+    <label for="kind">What it is</label>
+    <select id="kind" name="kind">
+      <option value="donation">A donation received</option>
+      <option value="bill">A bill that has come in</option>
+      <option value="payment">A payment of a bill</option>
+      <option value="correction">A correction (may be negative)</option>
+    </select>
+    <label for="amount">Amount ({{ currency }})</label>
+    <input type="text" id="amount" name="amount" inputmode="decimal" required>
+    <label for="description">Description (who gave it, what the bill is for, or what the correction corrects)</label>
+    <input type="text" id="description" name="description" required>
+    <label for="due_date">Due date (bills)</label>
+    <input type="date" id="due_date" name="due_date">
+    <label for="bill_id">The bill paid (payments)</label>
+    <select id="bill_id" name="bill_id">
+      <option value="">—</option>
+      {% for b in summary.unpaid %}<option value="{{ b.id }}">{{ b.description }} ({{ money(b.owing) }} due {{ b.due_date|day }})</option>{% endfor %}
+    </select>
+    <button type="submit">Write it down</button>
+  </form>
+  <p class="muted">Everyone can read what you write here. Never put account numbers or passwords in it.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Every entry</h3>
+  {% if not summary.entries %}<p class="muted">None yet. Until the first Stewards are chosen, Meetinghouse's founder pays the bills.</p>{% endif %}
+  {% if summary.entries %}
+  <table>
+    <tr><th>When</th><th>What</th><th>Amount</th><th>Description</th><th>Recorded by</th></tr>
+    {% for e in summary.entries|reverse %}
+    <tr><td>{{ e.at|day }}</td><td>{{ e.kind }}{% if e.kind == 'payment' and e.bill_id in bills %} of “{{ bills[e.bill_id].description }}”{% endif %}{% if e.kind == 'bill' %}, due {{ e.due_date|day }}{% endif %}</td>
+      <td>{{ money(e.amount_cents) }}</td><td>{{ e.description }}</td><td>{{ recorder(e.recorded_by) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

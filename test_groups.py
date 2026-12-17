@@ -151,7 +151,7 @@ def test_group_conversations_are_for_their_group_only(tmp_path):
     house.CastVote(topic.id, people[2], VoteChoice.YES, "Me too.", t0 + dt.timedelta(days=2))
 
 
-def test_a_split_vote_short_of_the_approval_goes_back_to_suggestions(tmp_path):
+def _RatingSplit(tmp_path):
     house, conn, spots, t0 = _House(tmp_path)
     people = sorted(spots)
     topic = house.CreateTopic(people[0], Subsection.RULES, None, t0, split_group="A")
@@ -161,11 +161,18 @@ def test_a_split_vote_short_of_the_approval_goes_back_to_suggestions(tmp_path):
     house.Tick(t0 + dt.timedelta(weeks=4))
     t1 = t0 + dt.timedelta(weeks=4)
     groups.Tick(house, conn, t1, spots.get)
-    choices = groups.Choices(conn, split_id)
     t2 = t1 + dt.timedelta(weeks=3)
     groups.Tick(house, conn, t2, spots.get)
-    for i, pid in enumerate(people[:6]):  # three each way, nobody's second choice: 50%
-        groups.CastBallot(house, conn, split_id, pid, [choices[i % 2]["id"]], "This way.", t2)
+    return house, conn, spots, people, split_id, t2
+
+
+def test_a_split_vote_short_of_the_approval_goes_back_to_suggestions(tmp_path):
+    house, conn, spots, people, split_id, t2 = _RatingSplit(tmp_path)
+    import dataclasses
+    house.current_rules[Subsection.RULES] = dataclasses.replace(house.current_rules[Subsection.RULES], approval_fraction=0.7)
+    choices = groups.Choices(conn, split_id)
+    for i, pid in enumerate(people[:6]):  # four one way, two the other: 67%, short of 70%
+        groups.CastBallot(house, conn, split_id, pid, [choices[0 if i < 4 else 1]["id"]], "This way.", t2)
     t3 = t2 + dt.timedelta(weeks=3)
     groups.Tick(house, conn, t3, spots.get)
     split = groups.Split(conn, split_id)
@@ -173,3 +180,40 @@ def test_a_split_vote_short_of_the_approval_goes_back_to_suggestions(tmp_path):
     assert groups.Ballots(conn, split_id) == [] and set(house.member_groups.values()) <= {"A"}
     groups.Tick(house, conn, t3 + dt.timedelta(weeks=3), spots.get)
     assert groups.Split(conn, split_id)["phase"] == "rating"  # the Vote runs again
+
+
+def test_a_tie_for_first_goes_to_a_second_vote_then_the_software_picks(tmp_path):
+    house, conn, spots, people, split_id, t2 = _RatingSplit(tmp_path)
+    choices = groups.Choices(conn, split_id)
+    for i, pid in enumerate(people[:6]):  # three each way
+        groups.CastBallot(house, conn, split_id, pid, [choices[i % 2]["id"]], "This way.", t2)
+    t3 = t2 + dt.timedelta(weeks=3)
+    groups.Tick(house, conn, t3, spots.get)
+    split = groups.Split(conn, split_id)
+    assert split["phase"] == "rating" and split["result"]["tie_rerun"]  # a second Vote, tied ways only
+    assert groups.Ballots(conn, split_id) == [] and len(groups.Choices(conn, split_id)) == 2
+    for i, pid in enumerate(people[:6]):  # tied again
+        groups.CastBallot(house, conn, split_id, pid, [choices[i % 2]["id"]], "Still this way.", t3)
+    groups.Tick(house, conn, t3 + dt.timedelta(weeks=3), spots.get)
+    split = groups.Split(conn, split_id)
+    assert split["phase"] == "done" and split["result"]["tie_broken_by_software"]
+    assert set(house.member_groups.values()) == {"AA", "AB"}
+
+
+def test_a_member_who_moves_proves_the_new_address_and_changes_group(client):
+    import persistence
+    from testkit import Join, PracticeCheck
+
+    test_client, app_module = client
+    jane, _ = Join(test_client, app_module, "janedoe", "Jane Doe")
+    app_module.house.member_groups[jane] = "AB"
+    persistence.SetMemberGroup(app_module.conn, jane, "AB")
+    test_client.post("/account/move", data={"town": "Ithaca", "zip": "14850", "country": "us", "provider": "practice"})
+    start = app_module.security.LatestIdSession(app_module.conn, jane, "move")
+    assert start is not None
+    page = test_client.post(f"/idcheck/practice/{start['id']}", data={"outcome": "approved"}, follow_redirects=True)
+    assert b"new address is proved" in page.data
+    member = app_module.security.GetMember(app_module.conn, jane)
+    assert (member["town"], member["zip"], member["country"]) == ("Ithaca", "14850", "US")
+    assert app_module.house.GroupOf(jane) == "A"  # no group has split, so Group A
+    assert persistence.LogEntriesOfKind(app_module.conn, "member_moved")

@@ -47,10 +47,27 @@ def test_ranked_choice_winner_needs_the_forum_approval_of_all_ballots():
     assert topic.result is PollResult.PASSED and topic.outcome["winners"] == ["Hall"]
 
 
+def test_a_ranked_choice_tie_reopens_the_vote_then_names_all_tied_winners():
+    house, people = CreateHouseWithParticipants(10)
+    topic = _RankedTopic(house, people)
+    ballots = [["Library", "Hall"]] * 4 + [["Hall", "Library"]] * 4 + [["Park", "Hall"]] * 1 + [["Park", "Library"]] * 1
+    for person, ranking in zip(people, ballots):
+        house.CastBallot(topic.id, person.id, "My reason.", START, ranking=ranking)
+    standing = house.BallotStanding(topic, START)
+    assert set(standing["tied"]) == {"Library", "Hall"} and standing["tied_share"] == 1.0
+    first_close = START + topic.rules.min_life + topic.rules.quiet_time
+    assert house.Tick(first_close) == []  # not closed: a second Vote among the tied choices
+    assert not topic.closed and topic.tie_reruns == 1 and topic.choices == ["Library", "Hall"]
+    assert house.Tick(first_close + topic.rules.quiet_time - Days(1)) == []  # another Seasoning Time
+    house.Tick(first_close + topic.rules.quiet_time)
+    assert topic.closed and topic.result is PollResult.PASSED
+    assert topic.outcome["winners"] == ["Library", "Hall"]  # still tied: all the tied winners
+
+
 def test_ranked_choice_fails_below_the_forum_approval():
     house, people = CreateHouseWithParticipants(10)
     topic = _RankedTopic(house, people)
-    ballots = [["Library"]] * 4 + [["Hall"]] * 4 + [["Park"]] * 2
+    ballots = [["Library"]] * 4 + [["Hall"]] * 3 + [["Park"]] * 3
     for person, ranking in zip(people, ballots):
         house.CastBallot(topic.id, person.id, "My reason.", START, ranking=ranking)
     assert house.BallotStanding(topic, START)["share"] == 0.4
@@ -234,9 +251,11 @@ def test_the_new_pages_and_links(client):
         assert f'href="{path}"' in front
         assert test_client.get(path).status_code == 200
     words = _Text(test_client.get("/words"))
-    names = [w for w in ("Approval", "Contacter", "Touch", "Transgressor", "Voter") if w in words]
-    assert names == sorted(names) and len(names) == 5
-    assert words.index("Approval") < words.index("Voter")
+    names = ("Approval", "Contacter", "Rude", "Seasoning Time", "Threshold", "Voter")
+    assert all(name in words for name in names)
+    rows = [words.index(f"<strong>{name}</strong>") for name in names]
+    assert rows == sorted(rows)
+    assert "Transgressor" not in words and "Touch" not in words
 
 
 def test_a_rules_discussion_on_the_site(client):
@@ -303,3 +322,42 @@ def test_a_big_conversation_pages_searches_marks_new_and_samples_reasons(client)
     house.AddPost(topic_id, voters[0].id, "Something new.", app_module.Now() + dt.timedelta(seconds=5))
     page = _Text(test_client.get(f"/topic/{topic_id}"))
     assert "1 since you last looked" in page and "NEW</span> Voter 0" in page
+
+
+# --- ID-check companies and the Fiscal Host -------------------------------------
+
+
+def test_rules_votes_add_and_remove_a_company_and_choose_the_fiscal_host(tmp_path):
+    house, people = CreateHouseWithParticipants(4)
+    conn = persistence.Connect(str(tmp_path / "c.db"))
+    add = house.CreateTopic(people[0].id, Subsection.RULES, None, START, decision={"kind": "company_add", "company": "didit"})
+    host = house.CreateTopic(people[0].id, Subsection.RULES, None, START,
+                             decision={"kind": "fiscal_host", "name": "Open Source Collective", "url": "https://oscollective.org"})
+    assert add.title == "Add didit to the approved ID-check companies" and add.poll_question == "Adopt this change?"
+    for topic in (add, host):
+        for person in people:
+            house.CastVote(topic.id, person.id, VoteChoice.YES, "Yes.", START)
+    _Close(house, add)
+    for entry in house.event_log:
+        persistence.LogEvent(conn, entry)
+    assert persistence.ApprovedCompanies(conn, []) == ["didit"]
+    assert persistence.FiscalHost(conn)["name"] == "Open Source Collective"
+
+    remove = house.CreateTopic(people[1].id, Subsection.RULES, None, START + Days(60), decision={"kind": "company_remove", "company": "didit"})
+    for person in people:
+        house.CastVote(remove.id, person.id, VoteChoice.YES, "Yes.", START + Days(60))
+    before = len(house.event_log)
+    _Close(house, remove)
+    for entry in house.event_log[before:]:
+        persistence.LogEvent(conn, entry)
+    assert persistence.ApprovedCompanies(conn, []) == []
+
+
+def test_a_rules_question_decides_one_thing():
+    house, people = CreateHouseWithParticipants(2)
+    try:
+        house.CreateTopic(people[0].id, Subsection.RULES, "Two things", START, software_ref="a" * 40,
+                          decision={"kind": "company_add", "company": "didit"})
+        assert False
+    except InvalidTopic as exc:
+        assert "decides one thing" in str(exc)

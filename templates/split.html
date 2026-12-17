@@ -19,6 +19,8 @@
       short of the Rules Committee's Approval, so the group hasn't split yet. Suggest more ways if you like; then the Vote runs again.</p>{% endif %}
   {% elif split.phase == 'rating' %}
     <h2>Rate the ways to split</h2>
+    {% if split.result and split.result.tie_rerun %}<p class="notice">The first Vote was tied, so this second Vote lists only the tied ways.
+      If it is tied again, the software picks one of them, the same way every time.</p>{% endif %}
     <p>Give your first choice 1, your second 2, and so on. You don't have to rate them all. The Vote stays open until at least
       {{ (split.voting_started + minimum_life)|day }}, and closes once no ballot has changed for {{ seasoning.days // 7 }} weeks. There's no Threshold, but the winning way needs the Rules
       Committee's Approval: at the end of the count, that share of all the ballots must be counting for it. If not, the group doesn't split yet:

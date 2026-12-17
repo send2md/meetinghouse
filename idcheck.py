@@ -33,6 +33,7 @@ from typing import Optional
 JOIN = "join"
 RENEWAL = "renewal"
 RETAKE = "retake"  # a new live selfie after a face match (see facecheck.py)
+MOVE = "move"  # a Member who moves proves their new address
 
 APPROVED = "approved"
 DECLINED = "declined"
@@ -73,6 +74,7 @@ class DiditProvider:
     MEETINGHOUSE_DIDIT_WEBHOOK_SECRET   the webhook destination's secret
     MEETINGHOUSE_DIDIT_WORKFLOW_JOIN    workflow id: ID document + live selfie + face search
     MEETINGHOUSE_DIDIT_WORKFLOW_RENEWAL workflow id: live selfie matched to the stored face
+    MEETINGHOUSE_DIDIT_WORKFLOW_MOVE    workflow id: proof of a new address (default: the join workflow)
 
     The member's Meetinghouse id is sent as Didit's `vendor_data`, which
     Didit uses to link sessions and to find the same face joining twice.
@@ -90,6 +92,7 @@ class DiditProvider:
             RENEWAL: os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_RENEWAL", ""),
         }
         self.workflows[RETAKE] = os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_RETAKE", "") or self.workflows[RENEWAL]
+        self.workflows[MOVE] = os.environ.get("MEETINGHOUSE_DIDIT_WORKFLOW_MOVE", "") or self.workflows[JOIN]
 
     # -- talking to Didit --
 
@@ -207,20 +210,39 @@ def _WholeFloatsToInts(value):
 _PROVIDERS = {"practice": PracticeProvider, "didit": DiditProvider}
 
 
-def GetProviders():
-    """The approved ID-check companies Members may choose from, in the order configured.
+MAX_COMPANIES = 10  # the approved list holds at most this many (see the design)
 
-    MEETINGHOUSE_IDCHECK lists them, separated by commas, e.g. "didit".
+
+def KnownCompanies():
+    """Every company the code has a connection for, by name: a Rules Vote can
+    only approve one of these (a new one first needs a software change)."""
+    return {name: cls() for name, cls in _PROVIDERS.items() if name != "practice"}
+
+
+def ConfiguredNames():
+    """The companies this server has an account with (MEETINGHOUSE_IDCHECK,
+    separated by commas, e.g. "didit"). Before launch this is also the
+    founding approved list."""
+    return [n.strip() for n in os.environ.get("MEETINGHOUSE_IDCHECK", "").split(",") if n.strip()]
+
+
+def GetProviders(approved=None):
+    """The ID-check companies Members may choose from: those this server has
+    an account with and, when `approved` is given, that the Rules Committee
+    has approved, in the order configured.
+
     The practice check approves anyone, so it is for testing only and
     must never be listed on the live site.
     """
-    names = [n.strip() for n in os.environ.get("MEETINGHOUSE_IDCHECK", "").split(",") if n.strip()]
+    names = ConfiguredNames()
+    if approved is not None:
+        names = [n for n in names if n in approved or n == "practice"]
     return [_PROVIDERS[n]() for n in dict.fromkeys(names) if n in _PROVIDERS]
 
 
-def GetProvider(name=None):
+def GetProvider(name=None, approved=None):
     """The approved provider called `name`, or (with no name) the first one. None if not approved."""
-    providers = GetProviders()
+    providers = GetProviders(approved)
     if name is None:
         return providers[0] if providers else None
     return next((p for p in providers if p.name == name), None)

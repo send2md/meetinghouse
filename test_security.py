@@ -287,7 +287,9 @@ def test_reminders_then_pause_then_renewal(client, monkeypatch):
     monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=360))
     assert app_module.tick_runner.SendRenewalReminders(app_module.house, app_module.conn, app_module.Now()) == [(pid, 7)]
 
-    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=370))
+    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=380))
+    assert app_module.house.participants[pid].IsActive(app_module.Now())  # 3 more weeks to renew
+    monkeypatch.setattr(app_module, "Now", lambda: start + dt.timedelta(days=390))
     As(test_client, "janedoe", device)  # a paused member can still log in...
     assert b"Your membership is paused" in test_client.get("/").data
     test_client.post("/topic/new/forum", data={"title": "Not while paused"})
@@ -375,3 +377,16 @@ def test_didit_decisions_are_interpreted(monkeypatch):
     approved = {"status": "Approved", "session_id": "d1", "id_verifications": [{"issuing_state_name": "United States"}]}
     result = provider.Interpret("s", idcheck.JOIN, approved)
     assert result.outcome == idcheck.APPROVED and result.country == "United States" and result.reference == "d1"
+
+
+def test_launching_removes_the_admin_pages_for_good(client):
+    import launch
+
+    test_client, app_module = client
+    assert test_client.get("/admin/login").status_code == 200
+    assert launch.Launch(app_module.conn, app_module.Now())
+    assert not launch.Launch(app_module.conn, app_module.Now())  # once only
+    assert test_client.get("/admin/login").status_code == 404
+    assert test_client.post("/admin/login", data={"password": "admin"}).status_code == 404
+    assert test_client.get("/admin").status_code == 404
+    assert test_client.post("/admin/tick").status_code == 404

@@ -23,6 +23,7 @@ from typing import Optional
 
 from meetinghouse import (
     MINIMUM_LIFE,
+    DefaultRules,
     SEASONING_TIME,
     DiscussionPost,
     Dismissal,
@@ -384,7 +385,7 @@ def _NotesFromJson(raw):
 
 _EXTRA_FIELDS = (
     "vote_kind", "choices", "seats", "points", "outcome", "withdrawn", "description_removed_by",
-    "also_same_as", "round", "previous_round_id", "evidence",
+    "also_same_as", "round", "previous_round_id", "evidence", "tie_reruns", "decision",
 )
 
 
@@ -752,6 +753,18 @@ def LoadHouse(conn) -> Meetinghouse:
         if fixed != rule:
             rules[subsection] = fixed
             SaveRules(conn, subsection, fixed)
+    # Before any Rules Vote has changed a Threshold or Approval, the founding
+    # Rules in the code are the Rules: a database made before they were set
+    # follows the code. Once the Meeting has changed one, the stored values
+    # are the Meeting's and stay.
+    changed_by_vote = conn.execute(
+        "SELECT 1 FROM topics WHERE proposed_rule_config_json IS NOT NULL AND result = 'PASSED' LIMIT 1"
+    ).fetchone()
+    if not changed_by_vote:
+        for subsection, founding in DefaultRules().items():
+            if subsection in rules and rules[subsection] != founding:
+                rules[subsection] = founding
+                SaveRules(conn, subsection, founding)
     house = Meetinghouse(rules=rules or None)
 
     for row in conn.execute("SELECT * FROM participants"):
@@ -807,3 +820,35 @@ def LoadHouse(conn) -> Meetinghouse:
             SaveRules(conn, subsection, rule)
 
     return house
+
+
+# --- Decided by Rules Votes, read back from the public log -----------------------
+
+
+def ApprovedCompanies(conn, founding):
+    """The approved ID-check companies: the founding list set before launch,
+    then each passed Rules Vote adding or removing one, in order."""
+    approved = list(dict.fromkeys(founding))
+    entries = LogEntriesOfKind(conn, "id_company_added") + LogEntriesOfKind(conn, "id_company_removed")
+    for entry in sorted(entries, key=lambda e: e["seq"]):
+        company = entry["data"].get("company")
+        if entry["kind"] == "id_company_added" and company not in approved:
+            approved.append(company)
+        elif entry["kind"] == "id_company_removed" and company in approved:
+            approved.remove(company)
+    return approved
+
+
+def FiscalHost(conn):
+    """The Fiscal Host the latest passed Rules Vote chose: {"name", "url", "at"}, or None."""
+    entries = LogEntriesOfKind(conn, "fiscal_host_changed")
+    if not entries:
+        return None
+    latest = max(entries, key=lambda e: e["seq"])
+    return {"name": latest["data"].get("name"), "url": latest["data"].get("url", ""), "at": latest["at"]}
+
+
+def Launched(conn):
+    """Whether Meetinghouse has launched (see launch.py): after that there are
+    no administrator powers at all."""
+    return bool(LogEntriesOfKind(conn, "site_launched"))

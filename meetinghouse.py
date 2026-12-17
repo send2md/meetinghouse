@@ -37,7 +37,8 @@ and `approval_fraction` the Approval.
   it. A Conversation without a Question never closes.
 * The Threshold is Voters / Contacters. A Contacter is a current
   Member who has Touched the Conversation (opened it, commented or
-  voted). A paused Member (yearly check lapsed) is not a Contacter and
+  voted). A paused Member (yearly check lapsed: a year and 3 weeks
+  since the last one) is not a Contacter and
   their Votes don't count until they return; then all of it comes back.
 * A Rules Conversation changes ONE setting (Threshold or Approval) of
   one Committee, by at most 5% of its current value or 5% of what is
@@ -250,6 +251,11 @@ MAX_POINTS = 10000
 SEASONING_TIME = dt.timedelta(weeks=3)
 MINIMUM_LIFE = dt.timedelta(weeks=3)
 
+# A Member's yearly check is due a year after the last one; they are paused
+# only once a further RENEWAL_GRACE has passed without it.
+RENEWAL_YEAR = dt.timedelta(days=365)
+RENEWAL_GRACE = dt.timedelta(weeks=3)
+
 
 def DefaultRules():
     """Build the starting RuleConfig for each subsection, per the spec."""
@@ -269,7 +275,7 @@ def DefaultRules():
         Subsection.JURY: RuleConfig(
             quiet_time=SEASONING_TIME,
             min_life=MINIMUM_LIFE,
-            voter_fraction=1 / 2,
+            voter_fraction=1 / 5,
             approval_fraction=1 / 5,
         ),
     }
@@ -322,11 +328,12 @@ class Participant:
         return max(form.signed_date for form in self.forms)
 
     def HasCurrentForm(self, now):
-        """Return whether the latest signed form is less than a year old."""
+        """Return whether the latest yearly check is less than a year old,
+        or the year ran out less than RENEWAL_GRACE (3 weeks) ago."""
         latest_date = self.LatestFormDate()
         if latest_date is None:
             return False
-        return now.date() - latest_date <= dt.timedelta(days=365)
+        return now.date() - latest_date <= RENEWAL_YEAR + RENEWAL_GRACE
 
     def IsDismissed(self, now):
         """Return whether this Participant is currently under dismissal."""
@@ -460,6 +467,14 @@ class Topic:
     outcome: dict = field(default_factory=dict)
     # Withdrawn: its Initiator was Dismissed before anyone else took part.
     withdrawn: bool = False
+    # A Rules Question deciding something other than a setting or software:
+    # {"kind": "company_add" | "company_remove", "company": name} for the
+    # approved ID-check companies, or {"kind": "fiscal_host", "name": ...,
+    # "url": ...} for the Fiscal Host. Each is a Yes-or-No Rules Vote.
+    decision: Optional[dict] = None
+    # Ranked Choice: how many times a tie re-opened the Vote among the tied
+    # choices (once at most; a second tie names all the tied winners).
+    tie_reruns: int = 0
     # The Jury Conversation whose Dismissal took the Initiator's opening words off.
     description_removed_by: Optional[str] = None
     # Same-person checks: everyone else whose face matched, which round this is,
@@ -529,6 +544,32 @@ def NearlyIdentical(a, b):
     if na == nb:
         return True
     return difflib.SequenceMatcher(None, na, nb).ratio() >= NEAR_IDENTICAL_RATIO
+
+
+DECISION_KINDS = ("company_add", "company_remove", "fiscal_host")
+
+
+def CheckDecision(decision):
+    """Check the shape of a company or Fiscal Host decision; return it tidied."""
+    if not isinstance(decision, dict) or decision.get("kind") not in DECISION_KINDS:
+        raise InvalidTopic("Choose what the Rules Question decides.")
+    if decision["kind"] == "fiscal_host":
+        name = (decision.get("name") or "").strip()
+        if not name:
+            raise InvalidTopic("Name the Fiscal Host.")
+        return {"kind": "fiscal_host", "name": name, "url": (decision.get("url") or "").strip()}
+    company = (decision.get("company") or "").strip()
+    if not company:
+        raise InvalidTopic("Name the ID-check company.")
+    return {"kind": decision["kind"], "company": company}
+
+
+def DescribeDecision(decision):
+    if decision["kind"] == "company_add":
+        return f"Add {decision['company']} to the approved ID-check companies"
+    if decision["kind"] == "company_remove":
+        return f"Remove {decision['company']} from the approved ID-check companies"
+    return f"Make {decision['name']} the Fiscal Host"
 
 
 class Meetinghouse:
@@ -677,6 +718,7 @@ class Meetinghouse:
         target_participant_id=None,
         proposed_change=None,
         software_ref=None,
+        decision=None,
         group="A",
         split_group=None,
         vote_kind=YES_NO,
@@ -703,13 +745,17 @@ class Meetinghouse:
             group = split_group
             title = f"Should Group {split_group} split?"
             poll_question = f"Do we split Group {split_group} into two groups?"
-            proposed_change = software_ref = None
+            proposed_change = software_ref = decision = None
         elif subsection is Subsection.RULES:
             group = "A"  # the Rules are global, decided by all of Meetinghouse
-            if proposed_change is not None and software_ref:
+            if sum(x is not None and x != "" for x in (proposed_change, software_ref, decision)) > 1:
                 raise InvalidTopic(
-                    "A Rules Question either changes one setting or approves a software change, not both."
+                    "A Rules Question decides one thing: one setting, one software change, "
+                    "one ID-check company, or the Fiscal Host."
                 )
+            if decision is not None:
+                decision = CheckDecision(decision)
+                title = title or DescribeDecision(decision)
             if proposed_change is not None:
                 existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
                 if existing is not None:
@@ -728,7 +774,7 @@ class Meetinghouse:
                 target_subsection = None
             # Without a change or software to approve, it is a Discussion; a
             # Question can be attached later.
-            poll_question = "Adopt this change?" if (proposed_change or software_ref) else None
+            poll_question = "Adopt this change?" if (proposed_change or software_ref or decision) else None
         if subsection is Subsection.JURY:
             if target_participant_id is None or target_participant_id not in self.participants:
                 raise InvalidTopic("A Jury Conversation must name an existing Member.")
@@ -764,6 +810,7 @@ class Meetinghouse:
             target_participant_id=target_participant_id,
             proposed_change=proposed_change,
             software_ref=software_ref or None,
+            decision=decision if subsection is Subsection.RULES else None,
             pollster_id=author.id if poll_question else None,
             question_attached_at=now if poll_question else None,
             group=group,
@@ -948,16 +995,22 @@ class Meetinghouse:
         self._Log("question_attached", now, topic_id=topic_id, participant_id=participant_id, vote_kind=topic.vote_kind)
         return topic
 
-    def AttachRulesQuestion(self, topic_id, participant_id, now, proposed_change=None, software_ref=None):
+    def AttachRulesQuestion(self, topic_id, participant_id, now, proposed_change=None, software_ref=None, decision=None):
         """Attach the Question to a Rules Conversation that started as a Discussion:
-        one setting's new value, or one exact software version to approve."""
+        one setting's new value, one exact software version to approve, or one
+        ID-check company or Fiscal Host decision."""
         topic = self._GetOpenTopic(topic_id)
         if topic.subsection is not Subsection.RULES or topic.split_group:
             raise InvalidTopic("Only a Rules Discussion takes a setting change or a software change.")
         if topic.HasPoll():
             raise InvalidTopic("This Conversation already has its Question. There can be only one.")
-        if (proposed_change is None) == (not software_ref):
-            raise InvalidTopic("Choose one setting and its new value, or give one software version.")
+        if sum(x is not None and x != "" for x in (proposed_change, software_ref, decision)) != 1:
+            raise InvalidTopic(
+                "Choose one thing to decide: one setting and its new value, one software version, "
+                "one ID-check company, or the Fiscal Host."
+            )
+        if decision is not None:
+            decision = CheckDecision(decision)
         self._RequireActive(participant_id, now)
         if proposed_change is not None:
             existing = self.OpenRulesTopicFor(proposed_change.subsection, proposed_change.setting)
@@ -969,6 +1022,8 @@ class Meetinghouse:
             self.CheckRuleChange(proposed_change)
             topic.proposed_change = proposed_change
             topic.target_subsection = proposed_change.subsection
+        elif decision is not None:
+            topic.decision = decision
         else:
             topic.software_ref = software_ref
         topic.readers.setdefault(participant_id, now)
@@ -1188,6 +1243,8 @@ class Meetinghouse:
                 "ballots": len(ballots),
                 "winners": counted["winners"],
                 "share": share,
+                "tied": counted["tied"],
+                "tied_share": counted["tied_counting"] / len(ballots),
                 "rounds": counted["rounds"],
                 "final": final,
                 "first": counted["rounds"][0]["counts"] if counted["rounds"] else {},
@@ -1255,7 +1312,8 @@ class Meetinghouse:
             return PollResult.PASSED if voters else PollResult.FAILED
         if topic.vote_kind == RANKED:
             standing = self.BallotStanding(topic, now)
-            if standing["winners"] and standing["share"] >= topic.rules.approval_fraction - _EPSILON:
+            share = standing["tied_share"] if standing["tied"] else standing["share"]
+            if standing["winners"] and share >= topic.rules.approval_fraction - _EPSILON:
                 return PollResult.PASSED
             return PollResult.FAILED
 
@@ -1284,18 +1342,39 @@ class Meetinghouse:
         ordered = sorted(self.topics.values(), key=lambda t: t.subsection is not Subsection.JURY)
         for topic in ordered:
             if self._EligibleForClosure(topic, now):
-                self._CloseTopic(topic, now)
-                newly_closed.append(topic)
+                if self._CloseTopic(topic, now) is not False:
+                    newly_closed.append(topic)
         return newly_closed
+
+    def _RerunTie(self, topic, now):
+        """A Forum Ranked Choice tie that met the Approval re-opens the Vote:
+        only the choices still standing, the tied ones among them, are offered,
+        and it stays open until another Seasoning Time passes. Ballots stand,
+        counted among those choices, and anyone may Vote again."""
+        standing = self.BallotStanding(topic, now)
+        remaining = [c for c in topic.choices if c in set(standing["winners"]) | set(standing["tied"])]
+        topic.choices = remaining
+        topic.tie_reruns += 1
+        topic.last_activity_at = now
+        self._Log("ranked_tie_rerun", now, topic_id=topic.id, choices=remaining)
 
     def _CloseTopic(self, topic, now):
         """Evaluate, close, and apply the side effects of a decided Topic."""
+        if topic.vote_kind == RANKED and topic.subsection is Subsection.FORUM and not topic.tie_reruns:
+            standing = self.BallotStanding(topic, now)
+            if standing["tied"] and self.Evaluate(topic, now) is PollResult.PASSED:
+                self._RerunTie(topic, now)
+                return False
         topic.result = self.Evaluate(topic, now)
         if topic.same_as_id:
             topic.outcome = {"same_person": self.SamePersonAnswer(topic, now), **self.SamePersonCounts(topic, now)}
         elif topic.IsBallot():
             standing = self.BallotStanding(topic, now)
             standing.pop("rounds", None)
+            if standing.get("tied"):
+                # Still tied after the second Vote: all the tied winners are announced.
+                standing["winners"] = [c for c in topic.choices if c in set(standing["winners"]) | set(standing["tied"])]
+                standing["share"] = standing["tied_share"]
             topic.outcome = standing
         topic.closed = True
         topic.closed_at = now
@@ -1303,7 +1382,7 @@ class Meetinghouse:
             {"winners": topic.outcome.get("winners")} if topic.vote_kind == RANKED else {}))
 
         if topic.result is not PollResult.PASSED:
-            return
+            return True
         if topic.subsection is Subsection.RULES:
             self._ApplyRuleChange(topic, now)
         if topic.subsection is Subsection.JURY and not topic.same_as_id:
@@ -1313,6 +1392,14 @@ class Meetinghouse:
         """Install a passed Rules Topic's change, re-checking it against today's rules."""
         if topic.software_ref:
             self._Log("software_change_approved", now, topic_id=topic.id, ref=topic.software_ref)
+            return
+        if topic.decision:
+            d = topic.decision
+            if d["kind"] == "fiscal_host":
+                self._Log("fiscal_host_changed", now, topic_id=topic.id, name=d["name"], url=d.get("url", ""))
+            else:
+                kind = "id_company_added" if d["kind"] == "company_add" else "id_company_removed"
+                self._Log(kind, now, topic_id=topic.id, company=d["company"])
             return
         change = topic.proposed_change
         if change is None:

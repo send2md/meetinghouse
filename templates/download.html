@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Download — Meetinghouse{% endblock %}
+{% block content %}
+<h1>Download</h1>
+<p>Anyone can download everything anyone can already see here, to keep a copy or to run statistics on it.
+  Email addresses, face prints, passkeys, ID-check details and other private records are never included.</p>
+
+<div class="card">
+  <h3>Everything</h3>
+  <p><a href="{{ url_for('DownloadEverything') }}">Download everything (.zip)</a>: Members, Conversations, Comments, every Vote,
+    the Rules, the Stewards and their list, the treasury, and the <a href="{{ url_for('PublicLog') }}">public log</a>,
+    as files any spreadsheet or statistics program can open.</p>
+</div>
+
+<div class="card">
+  <h3>The Votes at any moment</h3>
+  <form method="get" action="{{ url_for('DownloadVotes') }}">
+    <label for="at">As they stood at the end of</label>
+    <input type="date" id="at" name="at" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}">
+    <label for="topic">For</label>
+    <select id="topic" name="topic">
+      <option value="">every Conversation</option>
+      {% for t in topics %}<option value="{{ t.id }}">{{ t.title }}</option>{% endfor %}
+    </select>
+    <button type="submit">Download the Votes (.csv)</button>
+  </form>
+  <p class="muted">One row per Member with a Vote: who, what they chose (Yes, Abstain or No, their ranking, or their points),
+    their reason, and when.</p>
+</div>
+{% endblock %}

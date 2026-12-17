@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS member_info (
     reminders_sent TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS pending_moves (
+    participant_id TEXT PRIMARY KEY,
+    town TEXT NOT NULL,
+    zip TEXT NOT NULL,
+    country TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS id_sessions (
     id TEXT PRIMARY KEY,
     participant_id TEXT NOT NULL REFERENCES participants(id),
@@ -304,6 +312,25 @@ def RecordLogin(conn, participant_id, now):
 
 
 # --- ID-check sessions -----------------------------------------------------------
+
+
+def SetPendingMove(conn, participant_id, town, zip_code, country, now):
+    """A Member's new address, waiting for the ID check that proves it."""
+    conn.execute(
+        "INSERT INTO pending_moves (participant_id, town, zip, country, at) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(participant_id) DO UPDATE SET town = excluded.town, zip = excluded.zip, country = excluded.country, at = excluded.at",
+        (participant_id, town, zip_code, country, _Iso(now)),
+    )
+    conn.commit()
+
+
+def TakePendingMove(conn, participant_id):
+    """The new address waiting for this Member, removed from waiting; None if there is none."""
+    row = conn.execute("SELECT * FROM pending_moves WHERE participant_id = ?", (participant_id,)).fetchone()
+    if row is not None:
+        conn.execute("DELETE FROM pending_moves WHERE participant_id = ?", (participant_id,))
+        conn.commit()
+    return row
 
 
 def StartIdSession(conn, participant_id, purpose, provider, now):

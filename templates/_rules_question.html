@@ -1,5 +1,8 @@
 <label><input type="radio" name="kind" value="setting" {% if form.get('kind', default_kind) == 'setting' %}checked{% endif %}> Change a setting</label>
 <label><input type="radio" name="kind" value="software" {% if form.get('kind') == 'software' %}checked{% endif %}> Approve a software change</label>
+<label><input type="radio" name="kind" value="company_add" {% if form.get('kind') == 'company_add' %}checked{% endif %}> Add an ID-check company</label>
+<label><input type="radio" name="kind" value="company_remove" {% if form.get('kind') == 'company_remove' %}checked{% endif %}> Remove an ID-check company</label>
+<label><input type="radio" name="kind" value="fiscal_host" {% if form.get('kind') == 'fiscal_host' %}checked{% endif %}> Choose the Fiscal Host</label>
 {% if allow_discussion %}<label><input type="radio" name="kind" value="discussion" {% if form.get('kind', default_kind) == 'discussion' %}checked{% endif %}> Start with Discussion only (a Question can be attached later)</label>{% endif %}
 
 <fieldset class="card">
@@ -26,4 +29,26 @@
   <label>GitHub commit id (40 characters)</label>
   <input type="text" name="software_ref" value="{{ form.get('software_ref', '') }}" spellcheck="false" autocapitalize="off">
   <p class="muted">If this passes, exactly this version of the code is what may go live.</p>
+</fieldset>
+
+{% set companies = company_options() %}
+<fieldset class="card">
+  <legend>Add or remove an ID-check company</legend>
+  <label>The company</label>
+  <select name="company">
+    <option value="">Choose…</option>
+    {% if companies.addable %}<optgroup label="Can be added">{% for n, label in companies.addable %}<option value="{{ n }}" {% if form.get('company') == n %}selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endif %}
+    {% if companies.removable %}<optgroup label="On the approved list">{% for n, label in companies.removable %}<option value="{{ n }}" {% if form.get('company') == n %}selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endif %}
+  </select>
+  <p class="muted">Each Rules Conversation adds or removes one company. The list holds at most 10. A company Meetinghouse can't connect to yet
+    first needs a software change. Members verified by a removed company stay Members, and choose another company at their next yearly selfie.</p>
+</fieldset>
+
+<fieldset class="card">
+  <legend>Choose the Fiscal Host</legend>
+  <label>The Fiscal Host's name</label>
+  <input type="text" name="fiscal_host_name" value="{{ form.get('fiscal_host_name', '') }}">
+  <label>Its web address</label>
+  <input type="text" name="fiscal_host_url" value="{{ form.get('fiscal_host_url', '') }}" spellcheck="false" autocapitalize="off">
+  <p class="muted">The Fiscal Host is the nonprofit that holds Meetinghouse's money, hosting account and domain name, with the Stewards as its contacts.</p>
 </fieldset>

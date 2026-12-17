@@ -35,6 +35,7 @@ from webauthn.helpers.structs import (
 )
 from werkzeug.security import check_password_hash
 
+import downloads
 import facecheck
 import geo
 import groups
@@ -46,6 +47,7 @@ import sameperson
 import security
 import stewards
 import tick_runner
+import treasury
 from meetinghouse import (
     RESTART_LIMIT,
     SETTING_LIMITS,
@@ -96,6 +98,7 @@ def Now():
 security.InitSchema(conn)
 stewards.InitSchema(conn)
 groups.InitSchema(conn)
+treasury.InitSchema(conn)
 security.EnsureStatusRows(conn, house, Now())
 persistence.ForgetRetiredProfileFields(conn)
 
@@ -179,8 +182,19 @@ def InjectHelpers():
     def house_participant(participant_id):
         return house.participants.get(participant_id)
 
+    def company_options():
+        """For a Rules Question about the ID-check companies: who can be added, who removed."""
+        approved = _ApprovedCompanies()
+        known = idcheck.KnownCompanies()
+        return {
+            "addable": [(n, c.label) for n, c in known.items() if n not in approved],
+            "removable": [(n, known[n].label if n in known else n) for n in approved if n != "practice"],
+        }
+
     return {
         "house_participant": house_participant,
+        "company_options": company_options,
+        "house_group": house.GroupOf,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
         "participant_name": participant_name,
@@ -209,6 +223,8 @@ def RequireLogin():
 
 
 def RequireAdmin():
+    if persistence.Launched(conn):
+        abort(404)  # launched: no administrator powers at all (see launch.py)
     if not session.get("is_admin"):
         flash("Admin login required.")
         return redirect(url_for("AdminLogin"))
@@ -526,7 +542,7 @@ def Register():
         if errors:
             for error in errors:
                 flash(error)
-            return render_template("register.html", username=username, form=request.form, providers=idcheck.GetProviders())
+            return render_template("register.html", username=username, form=request.form, providers=_Providers())
 
         with LOCK:
             if persistence.GetCredentialsByUsername(conn, username) is not None:
@@ -550,7 +566,7 @@ def Register():
         session["participant_id"] = participant.id
         return redirect(url_for("Join"))
 
-    return render_template("register.html", username=username, form={}, providers=idcheck.GetProviders())
+    return render_template("register.html", username=username, form={}, providers=_Providers())
 
 
 @app.route("/join")
@@ -568,7 +584,7 @@ def Join():
         review=security.GetFaceReview(conn, g.participant.id),
         has_passkey=security.HasPasskeys(conn, g.participant.id),
         latest=latest,
-        providers=idcheck.GetProviders(),
+        providers=_Providers(),
     )
 
 
@@ -588,10 +604,10 @@ def _JoinWaitUntil(participant_id, now):
 
 def _StartIdCheck(purpose):
     """Start an ID check with the approved company the Member chose."""
-    if not idcheck.GetProviders():
+    if not _Providers():
         flash("ID checks aren't available yet, so joining and renewing are paused. Please try again later.")
         return None
-    provider = idcheck.GetProvider(request.form.get("provider") or None)
+    provider = idcheck.GetProvider(request.form.get("provider") or None, _ApprovedCompanies())
     if provider is None:
         flash("Choose one of the ID-check companies on the list.")
         return None
@@ -670,6 +686,12 @@ def ApplyIdResult(result: idcheck.IdResult):
         if not security.IsActivated(conn, participant.id):
             with LOCK:
                 _CheckFaceThenAdmit(participant, row["purpose"], now)
+    elif row["purpose"] == idcheck.MOVE:
+        move = security.TakePendingMove(conn, participant.id)
+        if move is not None:
+            security.UpdateMember(conn, participant.id, town=move["town"], zip=move["zip"], country=move["country"])
+            with LOCK:
+                groups.MoveMember(house, conn, participant.id, _SpotOf(participant.id), now)
     else:
         with LOCK:
             participant.SignForm(signed_date=now.date())
@@ -1057,7 +1079,7 @@ def Account():
         member=member,
         renew_by=(latest + dt.timedelta(days=365)) if latest else None,
         paused=security.IsActivated(conn, participant_id) and not g.participant.IsParticipant(Now()),
-        providers=idcheck.GetProviders(),
+        providers=_Providers(),
     )
 
 
@@ -1084,7 +1106,7 @@ def LeaveMeetinghouse():
         FlushNewEvents(prev_len)
     persistence.ForgetPersonalDetails(conn, participant.id)
     security.ForgetMember(conn, participant.id)
-    if not tick_runner.KeepFacePrint(house, participant.id):
+    if not tick_runner.KeepFacePrint(house, participant.id, now):
         security.SetFacePrint(conn, participant.id, "")
     if email:
         mailer.Send(
@@ -1116,6 +1138,23 @@ def AccountDetails():
     security.UpdateMember(conn, g.participant.id, email=email)
     flash("Saved.")
     return redirect(url_for("Account"))
+
+
+@app.route("/account/move", methods=["POST"])
+def AccountMove():
+    """Moving: the new town, postal code and country, proved by an ID check."""
+    guard = RequireLogin()
+    if guard:
+        return guard
+    town = request.form.get("town", "").strip()
+    zip_code = request.form.get("zip", "").strip()
+    country = request.form.get("country", "").strip().upper()
+    if not town or not country:
+        flash("Give your new town, postal code and country.")
+        return redirect(url_for("Account"))
+    security.SetPendingMove(conn, g.participant.id, town, zip_code, country, Now())
+    target = _StartIdCheck(idcheck.MOVE)
+    return redirect(target or url_for("Account"))
 
 
 @app.route("/account/passkey/options", methods=["POST"])
@@ -1211,6 +1250,8 @@ def SubsectionView(name):
         "subsection.html", subsection=subsection, rows=rows, rule=house.current_rules[subsection],
         current_stewards=stewards.CurrentStewards(conn, now) if subsection is Subsection.RULES else [],
         open_steward_votes=stewards.OpenElections(conn) if subsection is Subsection.RULES else [],
+        treasury_summary=treasury.Summary(conn, now.date()) if subsection is Subsection.RULES else None,
+        money=treasury.Money,
     )
 
 
@@ -1242,6 +1283,7 @@ def NewTopic(name):
         target_participant_id = None
         proposed_change = None
         software_ref = None
+        decision = None
 
         ballot = {}
         if subsection is Subsection.RULES:
@@ -1251,14 +1293,14 @@ def NewTopic(name):
                     flash("Give the Discussion a Title.")
                     return Form()
             else:
-                proposed_change, software_ref, error = _ParseRulesQuestion(request.form)
+                proposed_change, software_ref, decision, error = _ParseRulesQuestion(request.form)
                 if error:
                     flash(error)
                     return Form()
                 if software_ref and not title:
                     flash("Give the software change a title.")
                     return Form()
-                if proposed_change is not None:
+                if proposed_change is not None or decision is not None:
                     title = None  # the engine names it, e.g. "Change Forum Approval from 66.7% to 70%"
         elif subsection is Subsection.JURY:
             target_participant_id = request.form.get("target_participant_id") or None
@@ -1278,6 +1320,7 @@ def NewTopic(name):
                     target_participant_id=target_participant_id,
                     proposed_change=proposed_change,
                     software_ref=software_ref,
+                    decision=decision,
                     group=request.form.get("group") or "A" if subsection is not Subsection.RULES else "A",
                     **ballot,
                 )
@@ -1329,15 +1372,43 @@ def _SettingChoices():
     return choices
 
 
+def _ApprovedCompanies():
+    """The ID-check companies the Rules Committee has approved (founding list: this server's)."""
+    return persistence.ApprovedCompanies(conn, idcheck.ConfiguredNames())
+
+
+def _Providers():
+    return idcheck.GetProviders(_ApprovedCompanies())
+
+
 def _ParseRulesQuestion(form):
-    """A Rules Question from a form: (setting change, software version, error)."""
-    if form.get("kind") == "software":
+    """A Rules Question from a form: (setting change, software version, decision, error)."""
+    kind = form.get("kind")
+    if kind == "software":
         software_ref = form.get("software_ref", "").strip().lower()
         if not re.fullmatch(r"[0-9a-f]{40}", software_ref):
-            return None, None, "Give the full 40-character commit id from GitHub, so exactly that code is what gets approved."
-        return None, software_ref, None
+            return None, None, None, "Give the full 40-character commit id from GitHub, so exactly that code is what gets approved."
+        return None, software_ref, None, None
+    if kind in ("company_add", "company_remove"):
+        company = form.get("company", "").strip()
+        approved = _ApprovedCompanies()
+        if kind == "company_add":
+            if company not in idcheck.KnownCompanies():
+                return None, None, None, "Choose a company Meetinghouse can connect to. A new one first needs a software change."
+            if company in approved:
+                return None, None, None, f"{company} is already on the approved list."
+            if len(approved) >= idcheck.MAX_COMPANIES:
+                return None, None, None, f"The approved list holds at most {idcheck.MAX_COMPANIES} companies: remove one first."
+        elif company not in approved:
+            return None, None, None, "Choose a company that is on the approved list."
+        return None, None, {"kind": kind, "company": company}, None
+    if kind == "fiscal_host":
+        name = form.get("fiscal_host_name", "").strip()
+        if not name:
+            return None, None, None, "Name the Fiscal Host."
+        return None, None, {"kind": "fiscal_host", "name": name, "url": form.get("fiscal_host_url", "").strip()}, None
     change, error = _ParseRuleChange(form)
-    return change, None, error
+    return change, None, None, error
 
 
 def _ParseBallotKind(form):
@@ -1617,10 +1688,12 @@ def AttachQuestion(topic_id):
             prev_len = len(house.event_log)
             topic = house.topics[topic_id]
             if topic.subsection is Subsection.RULES:
-                change, software_ref, error = _ParseRulesQuestion(request.form)
+                change, software_ref, decision, error = _ParseRulesQuestion(request.form)
                 if error:
                     raise meetinghouse.InvalidTopic(error)
-                house.AttachRulesQuestion(topic_id, g.participant.id, Now(), proposed_change=change, software_ref=software_ref)
+                house.AttachRulesQuestion(
+                    topic_id, g.participant.id, Now(), proposed_change=change, software_ref=software_ref, decision=decision
+                )
             else:
                 house.AttachQuestion(
                     topic_id, g.participant.id, request.form.get("question", ""), Now(), **_ParseBallotKind(request.form)
@@ -1675,7 +1748,16 @@ def CurrentRules():
                     "last_changed": last_changes.get((subsection.value, setting)),
                 }
             )
-    return render_template("current_rules.html", rows=rows, rules=house.current_rules)
+    known = idcheck.KnownCompanies()
+    configured = set(idcheck.ConfiguredNames())
+    companies = [
+        {"name": n, "label": known[n].label if n in known else n, "connected": n in configured}
+        for n in _ApprovedCompanies() if n != "practice"
+    ]
+    return render_template(
+        "current_rules.html", rows=rows, rules=house.current_rules, companies=companies,
+        max_companies=idcheck.MAX_COMPANIES, fiscal_host=persistence.FiscalHost(conn),
+    )
 
 
 @app.route("/archive")
@@ -1834,6 +1916,42 @@ def StewardsPage():
         launched=stewards.LaunchedAt(conn),
         first_after=stewards.FIRST_VOTE_AFTER,
         now=now,
+    )
+
+
+def _EmailMember(participant_id, subject, body):
+    member = security.GetMember(conn, participant_id)
+    if member and member["email"]:
+        mailer.Send(member["email"], subject, body + "\n\nThis message is also in Meetinghouse's public log and Daily Summary.")
+
+
+@app.route("/stewards/list", methods=["GET", "POST"])
+def StewardsList():
+    """The Stewards' list: public to read, like everything said on it."""
+    now = Now()
+    me = g.participant.id if g.participant else None
+    if request.method == "POST":
+        guard = RequireLogin()
+        if guard:
+            return guard
+        try:
+            with LOCK:
+                if request.form.get("leave"):
+                    stewards.LeaveList(conn, me, now)
+                    flash("You've left the Stewards' list. Thank you for your Stewardship.")
+                else:
+                    stewards.PostToList(house, conn, me, request.form.get("text", ""), now, send=_EmailMember)
+                    flash("Sent to the Stewards' list.")
+        except stewards.StewardError as exc:
+            flash(str(exc))
+        return redirect(url_for("StewardsList"))
+    members = stewards.ListMembers(conn, now)
+    return render_template(
+        "steward_list.html",
+        members=[dict(m, person=_PersonCard(pid)) for pid, m in members.items()],
+        messages=[dict(m, person=_PersonCard(m["participant_id"])) for m in reversed(stewards.ListMessages(conn))],
+        on_list=me in members,
+        can_leave=bool(me in members and members[me].get("handing_over")),
     )
 
 
@@ -2161,6 +2279,8 @@ def _DescribeLogEntry(entry, now):
         text = f"{who} commented in {title}"
     elif kind == "topic_closed":
         text = f"{title} closed: {d.get('result')}"
+    elif kind == "ranked_tie_rerun":
+        text = f"{title} was tied, so its Vote is open again among the tied choices: {', '.join(d.get('choices') or [])}"
     elif kind == "rule_changed":
         setting = _SETTING_NAMES.get(d.get("setting"), d.get("setting"))
         old, new = d.get("old"), d.get("new")
@@ -2169,6 +2289,12 @@ def _DescribeLogEntry(entry, now):
         text = f"A passed Rules change could not be made: {d.get('reason')}"
     elif kind == "software_change_approved":
         text = f"Software version {d.get('ref')} was approved"
+    elif kind == "id_company_added":
+        text = f"The Rules Committee added {d.get('company')} to the approved ID-check companies"
+    elif kind == "id_company_removed":
+        text = f"The Rules Committee removed {d.get('company')} from the approved ID-check companies"
+    elif kind == "fiscal_host_changed":
+        text = f"The Rules Committee chose {d.get('name')} as the Fiscal Host"
     elif kind == "participant_dismissed":
         text = f"{who} was dismissed by the Jury for {d.get('duration_days')} days"
     elif kind == "member_returned":
@@ -2208,6 +2334,21 @@ def _DescribeLogEntry(entry, now):
     elif kind == "group_split":
         sizes = d.get("sizes") or {}
         text = f"Group {d.get('group')} split: " + ", ".join(f"Group {k} ({v} Members)" for k, v in sizes.items())
+    elif kind.startswith("treasury_"):
+        amount = f"{(d.get('amount_cents') or 0) / 100:,.2f} {d.get('currency', '')}"
+        what = {"treasury_donation": "a donation of", "treasury_bill": "a bill for", "treasury_payment": "a payment of",
+                "treasury_correction": "a correction of"}.get(kind, "an entry of")
+        text = f"{who} recorded {what} {amount} in the treasury: {d.get('description')}"
+    elif kind == "site_launched":
+        text = "Meetinghouse launched: the last administrator powers were removed for good"
+    elif kind == "member_moved":
+        text = f"{who} moved, proved their new address, and is now in Group {d.get('to_group')}"
+    elif kind == "steward_list_message":
+        text = f"{who} wrote to the Stewards' list: {d.get('text')}"
+    elif kind == "steward_left_list":
+        text = f"{who} left the Stewards' list, handing over to the new Steward"
+    elif kind == "split_vote_tied":
+        text = f"The Vote on how to split Group {d.get('group')} was tied, so a second Vote is open among the {d.get('ways')} tied ways"
     elif kind == "split_not_possible":
         text = f"Group {d.get('group')} couldn't split: there was no valid way"
     elif kind == "group_flagged":
@@ -2296,6 +2437,126 @@ def PublicLogDownload():
     )
 
 
+def _LogLines():
+    return [
+        json.dumps({k: e[k] for k in ("seq", "kind", "at", "data_json", "prev_hash", "hash")}, ensure_ascii=False)
+        for e in persistence.AllLogEntries(conn)
+    ]
+
+
+def _DownloadExtras(now):
+    """More public tables for the everything download."""
+    def Name(pid):
+        return downloads._Name(house, pid, now)
+
+    extras = {
+        "stewards.csv": (
+            ["member", "from", "to"],
+            [[Name(s["participant_id"]), s["starts_at"].isoformat(), s["ends_at"].isoformat()] for s in stewards.Stewards(conn)],
+        ),
+        "stewards_list.csv": (
+            ["member", "message", "at"],
+            [[Name(m["participant_id"]), m["text"], m["at"].isoformat()] for m in stewards.ListMessages(conn)],
+        ),
+    }
+    extras.update(_TreasuryDownload())
+    return extras
+
+
+def _TreasuryDownload():
+    now = Now()
+    return {
+        "treasury.csv": (
+            ["kind", "amount", "currency", "description", "due_date", "pays_bill", "recorded_by", "at"],
+            [[e["kind"], f"{e['amount_cents'] / 100:.2f}", treasury.Currency(), e["description"],
+              e["due_date"].isoformat() if e["due_date"] else "", e["bill_id"] or "",
+              downloads._Name(house, e["recorded_by"], now), e["at"].isoformat()] for e in treasury.Entries(conn)],
+        )
+    }
+
+
+def _IsSteward(participant_id, now):
+    return any(s["participant_id"] == participant_id for s in stewards.CurrentStewards(conn, now))
+
+
+@app.route("/treasury", methods=["GET", "POST"])
+def Treasury():
+    """The treasury's public record. Stewards write it down; everyone can read it."""
+    now = Now()
+    me = g.participant.id if g.participant else None
+    if request.method == "POST":
+        guard = RequireLogin()
+        if guard:
+            return guard
+        if not _IsSteward(me, now):
+            flash("Only a serving Steward can write in the treasury record.")
+            return redirect(url_for("Treasury"))
+        kind = request.form.get("kind", "")
+        try:
+            due = request.form.get("due_date", "").strip()
+            due_date = dt.date.fromisoformat(due) if due else None
+        except ValueError:
+            flash("Give the due date as a date.")
+            return redirect(url_for("Treasury"))
+        try:
+            amount = treasury.ParseAmount(request.form.get("amount"), allow_negative=kind == treasury.CORRECTION)
+            with LOCK:
+                treasury.Record(
+                    conn, kind, amount, request.form.get("description", ""), me, now,
+                    due_date=due_date, bill_id=request.form.get("bill_id") or None,
+                )
+            flash("Written in the treasury record and the public log.")
+        except treasury.TreasuryError as exc:
+            flash(str(exc))
+        return redirect(url_for("Treasury"))
+    summary = treasury.Summary(conn, now.date())
+    return render_template(
+        "treasury.html", summary=summary, money=treasury.Money, currency=treasury.Currency(),
+        is_steward=bool(me and _IsSteward(me, now)), fiscal_host=persistence.FiscalHost(conn),
+        recorder=lambda pid: downloads._Name(house, pid, now),
+        bills={e["id"]: e for e in summary["entries"] if e["kind"] == treasury.BILL},
+    )
+
+
+@app.route("/download")
+def DownloadPage():
+    """What anyone can download, and how."""
+    topics = sorted((t for t in house.topics.values() if t.HasPoll()), key=lambda t: t.created_at, reverse=True)
+    return render_template("download.html", topics=topics, today=Now().date())
+
+
+@app.route("/download/votes.csv")
+def DownloadVotes():
+    """Every Vote as it stood at a moment (default: now), for one Conversation or all."""
+    now = Now()
+    at = now
+    raw = request.args.get("at", "").strip()
+    if raw:
+        try:
+            at = dt.datetime.fromisoformat(raw)
+        except ValueError:
+            abort(400)
+        if at.tzinfo is None and now.tzinfo is not None:
+            at = at.replace(tzinfo=now.tzinfo)
+        if len(raw) == 10:  # a date alone means the end of that day
+            at = at + dt.timedelta(days=1) - dt.timedelta(microseconds=1)
+    topic_id = request.args.get("topic") or None
+    if topic_id and topic_id not in house.topics:
+        abort(404)
+    body = downloads.VotesAt(house, min(at, now), now, topic_id)
+    name = f"meetinghouse-votes-{min(at, now).date().isoformat()}.csv"
+    return app.response_class(body, mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@app.route("/download/everything.zip")
+def DownloadEverything():
+    now = Now()
+    members = [{"id": r["participant_id"], "town": r["town"] or ""} for r in conn.execute("SELECT participant_id, town FROM member_info")]
+    data = downloads.Everything(house, now, members, _LogLines(), _DownloadExtras(now))
+    name = f"meetinghouse-{now.date().isoformat()}.zip"
+    return app.response_class(data, mimetype="application/zip", headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
 @app.route("/summary")
 def Summary():
     guard = RequireLogin()
@@ -2303,12 +2564,15 @@ def Summary():
         return guard
     summary = house.DailySummary(g.participant.id, Now())
     return render_template(
-        "summary.html", summary=summary, fingerprint=_TodaysFingerprint(Now()), open_steward_votes=stewards.OpenElections(conn)
+        "summary.html", summary=summary, fingerprint=_TodaysFingerprint(Now()), open_steward_votes=stewards.OpenElections(conn),
+        steward_messages=[dict(m, person=_PersonCard(m["participant_id"])) for m in stewards.ListMessages(conn, since=Now() - dt.timedelta(days=1))],
     )
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def AdminLogin():
+    if persistence.Launched(conn):
+        abort(404)  # launched: no administrator powers at all (see launch.py)
     if request.method == "POST":
         locked = security.LockedUntil(conn, "admin", Now())
         if locked:
