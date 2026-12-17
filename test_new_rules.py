@@ -251,9 +251,11 @@ def test_the_new_pages_and_links(client):
         assert f'href="{path}"' in front
         assert test_client.get(path).status_code == 200
     words = _Text(test_client.get("/words"))
-    names = [w for w in ("Approval", "Contacter", "Touch", "Transgressor", "Voter") if w in words]
-    assert names == sorted(names) and len(names) == 5
-    assert words.index("Approval") < words.index("Voter")
+    names = ("Approval", "Contacter", "Rude", "Seasoning Time", "Threshold", "Voter")
+    assert all(name in words for name in names)
+    rows = [words.index(f"<strong>{name}</strong>") for name in names]
+    assert rows == sorted(rows)
+    assert "Transgressor" not in words and "Touch" not in words
 
 
 def test_a_rules_discussion_on_the_site(client):

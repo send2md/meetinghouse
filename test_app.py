@@ -244,7 +244,8 @@ def test_design_page_is_public_and_linked_from_the_front_page(client):
     page = test_client.get("/design")
     assert page.status_code == 200
     text = page.data.decode()
-    assert "Meetinghouse Design" in text and "Stewards and the treasury" in text
+    assert "Meetinghouse Design" in text and "<h2>Stewards</h2>" in text
+    assert "keeps Rude Members" in text and "offender" not in text.lower()
     assert "Yes-Abstain-No: Vote at once, then two checks" in text
 
 
