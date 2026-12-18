@@ -292,3 +292,45 @@ def test_anyone_can_download_the_votes_and_everything(client):
     everything = "".join(z.read(n).decode() for n in z.namelist())
     assert "Jane Doe" in everything and "@" not in z.read("members.csv").decode()  # no email addresses
     assert b"Download" in test_client.get("/download").data
+
+
+def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, tmp_path):
+    test_client, app_module = client
+    assert test_client.get("/sandbox/controls").status_code == 404  # never on the real site
+    assert test_client.post("/sandbox/controls", data={"members": 50}).status_code == 404
+
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX_SETTINGS", str(tmp_path / "sandbox_settings.json"))
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX_RESTART", str(tmp_path / "no-such-file"))
+    LegacyMember(app_module, "olduser", "Old User")
+    assert b"Sandbox controls" in test_client.get("/login").data
+    page = test_client.get("/sandbox/controls")
+    assert page.status_code == 200 and b"Rebuild the pretend Meeting" in page.data
+
+    resp = test_client.post(
+        "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}, follow_redirects=True
+    )
+    assert b"A new pretend Meeting: 300 Members" in resp.data
+    house = app_module.house
+    assert len(house.participants) == 300 and "Old User" not in {p.name for p in house.participants.values()}
+    made = {house.GroupOf(pid) for pid in house.participants}
+    assert 2 <= len(made) <= 8 and all(g.startswith("A") for g in made)
+    assert any(t.title.startswith("A ") and t.group in made for t in house.topics.values())
+    import json
+
+    assert json.load(open(tmp_path / "sandbox_settings.json"))["members"] == 300  # the nightly reset keeps it
+    front = test_client.get("/login").data.decode()
+    assert front.count('action="/sandbox/as/') <= 48 + 8  # not a button for every pretend Member
+
+    again = test_client.post("/sandbox/controls", data={"members": "8"}, follow_redirects=True)
+    assert b"just rebuilt" in again.data and len(app_module.house.participants) == 300
+
+
+def test_sandbox_settings_stay_within_their_limits():
+    import sandbox
+
+    assert sandbox.CleanSettings({"members": "999999", "groups": "500", "conversations": "-3", "taking_part": "x"}) == {
+        "members": 5000, "groups": 100, "conversations": 0, "taking_part": 40,
+    }
+    assert sandbox.CleanSettings({"members": 40, "groups": 40})["groups"] == 4  # at most one group per 10 Members
+    assert sandbox.CleanSettings(None) == sandbox.DEFAULTS

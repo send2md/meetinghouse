@@ -56,7 +56,8 @@ def test_software_ways_and_checking_a_suggestion():
     for _, first in ways:
         assert groups.CheckWay(first, circles) is None
     north = next(i for i, c in enumerate(circles) if c["lat"] > 42.8)
-    assert "40% and 60%" in groups.CheckWay([north], circles)
+    assert "40% and 60%" in groups.CheckWay([north], circles, even=True)  # the software's own ways are even
+    assert groups.CheckWay([north], circles) is None  # a Member may suggest an uneven way
     assert "at least one circle" in groups.CheckWay([], circles)
 
 
@@ -121,9 +122,13 @@ def test_splitting_a_group_from_start_to_finish(tmp_path):
     assert group == house.GroupOf(east_member)
 
 
-def test_too_few_members_cannot_split(tmp_path):
+def test_a_group_of_two_can_split_but_not_one_of_one(tmp_path):
     house, conn, spots, t0 = _House(tmp_path, n_per_town=5)
-    assert "at least 30" in groups.CanProposeSplit(house, conn, "A", sorted(spots)[0], t0)
+    assert groups.CanProposeSplit(house, conn, "A", sorted(spots)[0], t0) is None
+    far = groups.Circles({"tokyo": (35.7, 139.7), "ithaca": (42.4, -76.5)})
+    assert len(far) == 2 and groups.SoftwareWays(far)  # two people on opposite sides of the earth
+    three = groups.Circles({"a": (35.7, 139.7), "b": (42.4, -76.5), "c": (42.5, -76.4)})
+    assert groups.SoftwareWays(three)  # three can split, one and two
 
 
 def test_group_conversations_are_for_their_group_only(tmp_path):
@@ -217,3 +222,14 @@ def test_a_member_who_moves_proves_the_new_address_and_changes_group(client):
     assert (member["town"], member["zip"], member["country"]) == ("Ithaca", "14850", "US")
     assert app_module.house.GroupOf(jane) == "A"  # no group has split, so Group A
     assert persistence.LogEntriesOfKind(app_module.conn, "member_moved")
+
+
+def test_circles_that_cannot_be_split_evenly_are_cut_until_they_can():
+    # Three towns far apart, with 25%, 37% and 38% of the Members: no two halves of 40% to 60%.
+    spots = {}
+    for town, (lat, lon), count in (("north", (45.0, -93.0), 25), ("middle", (40.0, -85.0), 37), ("south", (33.0, -84.0), 38)):
+        for n in range(count):
+            spots[f"{town}{n:02d}"] = (lat + n * 0.0001, lon)  # a few metres apart, all in one circle
+    circles = groups.Circles(spots)
+    assert len(circles) > 3 and sum(len(c["members"]) for c in circles) == 100
+    assert groups.SoftwareWays(circles)

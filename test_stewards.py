@@ -261,3 +261,75 @@ def test_the_stewards_list_is_emailed_logged_and_left_by_the_outgoing_steward(tm
 def test_the_stewards_list_page_is_public(client):
     test_client, _ = client
     assert b"Stewards' list" in test_client.get("/stewards/list").data
+
+
+def _Reply(to, sender, body, **headers):
+    lines = [f"From: {sender}", f"To: {to}", "Subject: Re: Stewards' list", "Content-Type: text/plain; charset=utf-8"]
+    lines += [f"{k.replace('_', '-')}: {v}" for k, v in headers.items()]
+    return ("\r\n".join(lines) + "\r\n\r\n" + body).encode()
+
+
+def test_a_steward_replies_to_the_list_by_email(tmp_path, monkeypatch):
+    import security
+    import steward_mail
+
+    monkeypatch.setenv("MEETINGHOUSE_LIST_ADDRESS", "stewards@meetinghouse.ai")
+    house, conn, p = _Setup(tmp_path)
+    end = _Outgoing_And_New(conn, p)
+    before = end - dt.timedelta(days=30)
+    emails = {pid: f"{pid}@example.org" for pid in p[:3]}
+    monkeypatch.setattr(security, "GetMember", lambda c, pid: {"id": pid, "email": emails.get(pid, "")})
+
+    sent = []
+    stewards.PostToList(house, conn, p[0], "The hosting bill is due on the 3rd.", before, send=lambda *a: sent.append(a))
+    reply_to = sent[0][3]
+    assert reply_to.startswith("stewards+") and reply_to.endswith("@meetinghouse.ai")
+    assert steward_mail.ReplyAddress(conn, p[1]) == reply_to  # each Steward keeps one reply address
+
+    body = "I'll pay it today.\n\nOn Tue, Dec 1, 2026 at 9:00 AM Meetinghouse wrote:\n> The hosting bill is due on the 3rd."
+    sent.clear()
+    # A forged From line, or the right sender at someone else's address, doesn't post.
+    assert "dropped" in steward_mail.HandleReply(house, conn, _Reply(reply_to, emails[p[2]], body), before)
+    assert "dropped" in steward_mail.HandleReply(house, conn, _Reply("stewards@meetinghouse.ai", emails[p[1]], body), before)
+    assert "dropped" in steward_mail.HandleReply(
+        house, conn, _Reply(reply_to, emails[p[1]], "I'm away.", Auto_Submitted="auto-replied"), before
+    )
+    assert len(persistence.LogEntriesOfKind(conn, "steward_list_message")) == 1
+
+    result = steward_mail.HandleReply(
+        house, conn, _Reply(reply_to, f"Pat <{emails[p[1]].upper()}>", body), before, send=lambda *a: sent.append(a)
+    )
+    assert result == "posted"
+    last = persistence.LogEntriesOfKind(conn, "steward_list_message")[-1]["data"]
+    assert last["text"] == "I'll pay it today." and last["via"] == "email" and last["participant_id"] == p[1]
+    assert [s[0] for s in sent] == [p[0]]  # and it goes out to the others on the list
+
+    # Someone no longer on the list is told why their reply didn't go through.
+    sent.clear()
+    later = end + stewards.HANDOVER + dt.timedelta(days=1)
+    old_reply = steward_mail.ReplyAddress(conn, p[0])
+    assert steward_mail.HandleReply(house, conn, _Reply(old_reply, emails[p[0]], "One more thing"), later, send=lambda *a: sent.append(a)).startswith("refused")
+    assert sent and sent[0][0] == p[0]
+
+
+def test_html_replies_keep_only_the_new_words():
+    import email
+    import email.policy
+
+    import steward_mail
+
+    raw = (
+        b"From: a@example.org\r\nTo: b@example.org\r\nContent-Type: text/html\r\n\r\n"
+        b"<div>Yes, renew it.</div><div>Pat</div><blockquote>The domain renews soon.</blockquote>"
+    )
+    message = email.message_from_bytes(raw, policy=email.policy.default)
+    assert steward_mail.NewWords(message) == "Yes, renew it.\nPat"
+
+
+def test_without_a_list_address_there_is_no_reply_address(tmp_path, monkeypatch):
+    import steward_mail
+
+    monkeypatch.delenv("MEETINGHOUSE_LIST_ADDRESS", raising=False)
+    house, conn, p = _Setup(tmp_path)
+    assert steward_mail.ReplyAddress(conn, p[0]) is None
+    assert steward_mail.CheckMailbox(lambda raw: "posted") == []

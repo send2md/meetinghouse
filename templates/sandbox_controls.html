@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Sandbox controls — Meetinghouse{% endblock %}
+{% block content %}
+<h1>Sandbox controls</h1>
+<p>Choose how big the practice Meetinghouse is, then rebuild it. Everyone in it is made up. Rebuilding replaces the whole
+  pretend Meeting, including anything visitors have done today, and the nightly reset keeps these settings.</p>
+
+<div class="card">
+  <h2>Now</h2>
+  <p>{{ members }} pretend Members in {{ group_sizes|length }} group{{ '' if group_sizes|length == 1 else 's' }}, and {{ conversations }} Conversations.</p>
+  {% if group_sizes|length > 1 %}
+  <p class="muted">{% for name, size in group_sizes %}Group {{ name }}: {{ size }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% endif %}
+</div>
+
+<form class="card" method="post">
+  <h2>Rebuild</h2>
+  <p><label>Members
+    <input type="number" name="members" value="{{ settings.members }}" min="{{ limits.members[0] }}" max="{{ limits.members[1] }}" required></label>
+    <span class="muted">{{ limits.members[0] }} to {{ limits.members[1] }}. The first eight live in and around Ithaca, New York; the rest are spread across towns in the United States.</span></p>
+  <p><label>Groups
+    <input type="number" name="groups" value="{{ settings.groups }}" min="{{ limits.groups[0] }}" max="{{ limits.groups[1] }}" required></label>
+    <span class="muted">Up to {{ limits.groups[1] }}, and at most one for every 10 Members. Groups are made by the real split rules, so some may not split.</span></p>
+  <p><label>Conversations in each group
+    <input type="number" name="conversations" value="{{ settings.conversations }}" min="{{ limits.conversations[0] }}" max="{{ limits.conversations[1] }}" required></label>
+    <span class="muted">Besides the Ithaca Conversations, which are always there.</span></p>
+  <p><label>Members who Vote (%)
+    <input type="number" name="taking_part" value="{{ settings.taking_part }}" min="{{ limits.taking_part[0] }}" max="{{ limits.taking_part[1] }}" required></label>
+    <span class="muted">How many of a group's Members Vote on each of its Questions.</span></p>
+  <p><button type="submit">Rebuild the pretend Meeting</button>
+    <span class="muted">A big Meeting takes a few seconds.</span></p>
+</form>
+{% endblock %}
