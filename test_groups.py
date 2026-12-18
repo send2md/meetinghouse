@@ -56,7 +56,8 @@ def test_software_ways_and_checking_a_suggestion():
     for _, first in ways:
         assert groups.CheckWay(first, circles) is None
     north = next(i for i, c in enumerate(circles) if c["lat"] > 42.8)
-    assert "40% and 60%" in groups.CheckWay([north], circles)
+    assert "40% and 60%" in groups.CheckWay([north], circles, even=True)  # the software's own ways are even
+    assert groups.CheckWay([north], circles) is None  # a Member may suggest an uneven way
     assert "at least one circle" in groups.CheckWay([], circles)
 
 
@@ -121,9 +122,13 @@ def test_splitting_a_group_from_start_to_finish(tmp_path):
     assert group == house.GroupOf(east_member)
 
 
-def test_too_few_members_cannot_split(tmp_path):
+def test_a_group_of_two_can_split_but_not_one_of_one(tmp_path):
     house, conn, spots, t0 = _House(tmp_path, n_per_town=5)
-    assert "at least 30" in groups.CanProposeSplit(house, conn, "A", sorted(spots)[0], t0)
+    assert groups.CanProposeSplit(house, conn, "A", sorted(spots)[0], t0) is None
+    far = groups.Circles({"tokyo": (35.7, 139.7), "ithaca": (42.4, -76.5)})
+    assert len(far) == 2 and groups.SoftwareWays(far)  # two people on opposite sides of the earth
+    three = groups.Circles({"a": (35.7, 139.7), "b": (42.4, -76.5), "c": (42.5, -76.4)})
+    assert groups.SoftwareWays(three)  # three can split, one and two
 
 
 def test_group_conversations_are_for_their_group_only(tmp_path):

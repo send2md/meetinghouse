@@ -82,7 +82,7 @@
 <div class="card">
   <h3>Suggest another way</h3>
   <form method="post" action="{{ url_for('SplitSuggest', split_id=split.id) }}">
-    <p class="muted">Tick the circles for one half; the rest make the other half. Each half needs 40% to 60% of the Members, its circles next to each other, and to reach the edge of the group's area.</p>
+    <p class="muted">Tick the circles for one half; the rest make the other half. The halves don't need to be the same size, but each half's circles must be next to each other and reach the edge of the group's area.</p>
     {% for c in circles %}
     <label class="check"><input type="checkbox" name="first" value="{{ loop.index0 }}"> Circle {{ loop.index }} · {{ c.count }} Members{% if c.towns %} · {{ c.towns|join(", ") }}{% endif %}</label>
     {% endfor %}

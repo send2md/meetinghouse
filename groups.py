@@ -6,7 +6,7 @@ and every group above it.
 
 Splitting a group:
 
-1. Deciding: any Member of a group with at least MIN_MEMBERS Members can start
+1. Deciding: any Member of a group with at least MIN_MEMBERS Members (two) can start
    a Rules Conversation, "Should Group X split?". It is an ordinary Yes-or-No
    Rules Vote among the group's Members. When it starts, the map of where the
    group's Members live is frozen.
@@ -21,8 +21,9 @@ Splitting a group:
    in; anyone who joined since the map was frozen goes to the half whose
    circle is nearest them.
 
-A valid way gives each half between 40% and 60% of the Members, keeps each
-half's circles next to each other, and has each half reach the edge of the
+The software's two ways give each half between 40% and 60% of the Members
+when that is possible; a Member's suggestion may divide them any way, and the
+Vote decides. Every valid way keeps each half's circles next to each other, and has each half reach the edge of the
 group's area, so neither half is an island inside the other.
 
 Everything here gives the same answer every time, so anyone can check it.
@@ -40,7 +41,7 @@ import ranked
 import security
 from meetinghouse import MINIMUM_LIFE, SEASONING_TIME, Subsection
 
-MIN_MEMBERS = 30
+MIN_MEMBERS = 2
 MIN_SHARE, MAX_SHARE = 0.40, 0.60
 CLUSTER_KM = 25.0  # Members within this distance of each other share a circle
 RESTART_LIMIT = 5
@@ -183,7 +184,7 @@ def Circles(spots):
     # If no way of combining the circles gives each half 40% to 60% (circles of
     # 25%, 37% and 38%, say), cut the largest circle in two along its longer
     # side, again and again, until an even split exists.
-    while len(circles) >= 2 and not SoftwareWays(circles) or len(circles) == 1:
+    while len(circles) >= 2 and not _Ways(circles, even=True) or len(circles) == 1:
         largest = max(circles, key=lambda c: (len(c["members"]), c["members"][0]))
         halves = _Bisect(largest["members"], spots)
         if halves is None:
@@ -267,8 +268,10 @@ def _Connected(part, near):
     return seen == part
 
 
-def CheckWay(first_half, circles):
-    """None if this way of splitting is valid, else why not (in plain words)."""
+def CheckWay(first_half, circles, even=False):
+    """None if this way of splitting is valid, else why not (in plain words).
+    `even`: also require each half to have 40% to 60% of the Members (the
+    software's own ways only; Members' suggestions may be uneven)."""
     first = set(first_half)
     everyone = set(range(len(circles)))
     if not first or first >= everyone or not first <= everyone:
@@ -276,7 +279,7 @@ def CheckWay(first_half, circles):
     second = everyone - first
     total = sum(len(c["members"]) for c in circles)
     share = sum(len(circles[i]["members"]) for i in first) / total if total else 0
-    if not (MIN_SHARE - 1e-9 <= share <= MAX_SHARE + 1e-9):
+    if even and not (MIN_SHARE - 1e-9 <= share <= MAX_SHARE + 1e-9):
         return f"Each half needs between 40% and 60% of the Members; this way, one half has {round(share * 100)}% and the other {round((1 - share) * 100)}%."
     near = Neighbours(circles)
     if not _Connected(first, near) or not _Connected(second, near):
@@ -287,7 +290,7 @@ def CheckWay(first_half, circles):
     return None
 
 
-def SoftwareWays(circles):
+def _Ways(circles, even):
     """Up to two valid ways: a north/south split and an east/west split."""
     ways = []
     total = sum(len(c["members"]) for c in circles)
@@ -297,7 +300,7 @@ def SoftwareWays(circles):
         candidates = []
         for k in range(1, len(order)):
             first = order[:k]
-            if CheckWay(first, circles) is None:
+            if CheckWay(first, circles, even=even) is None:
                 share = sum(len(circles[i]["members"]) for i in first) / total
                 candidates.append((abs(share - 0.5), k, sorted(first)))
         # The most even split along this direction that isn't the same as a way already found.
@@ -313,7 +316,7 @@ def SoftwareWays(circles):
         candidates = []
         for mask in range(1, 2 ** (n - 1)):  # circle n-1 always in the second half: each split counted once
             first = [i for i in range(n) if mask >> i & 1]
-            if CheckWay(first, circles) is None:
+            if CheckWay(first, circles, even=even) is None:
                 share = sum(len(circles[i]["members"]) for i in first) / total
                 candidates.append((abs(share - 0.5), len(first), first))
         for _, _, first in sorted(candidates):
@@ -322,6 +325,12 @@ def SoftwareWays(circles):
                 if len(ways) == 2:
                     break
     return ways
+
+
+def SoftwareWays(circles):
+    """The software's two suggested ways: as even as possible, each half with
+    40% to 60% of the Members if any way allows it, else the most even valid ways."""
+    return _Ways(circles, even=True) or _Ways(circles, even=False)
 
 
 def _SamePartition(a, b, n):
@@ -388,7 +397,7 @@ def CanProposeSplit(house, conn, group, participant_id, now):
         return f"Only Members of Group {group} can propose splitting it."
     count = len(ActiveMembers(house, conn, group, now))
     if count < MIN_MEMBERS:
-        return f"A group needs at least {MIN_MEMBERS} Members to split; Group {group} has {count}."
+        return f"Group {group} has only one Member, so there is nothing to split."
     if house.OpenSplitTopicFor(group) is not None or any(
         s["group_name"] == group and s["phase"] in ("deciding", "suggesting", "rating") for s in Splits(conn)
     ):

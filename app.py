@@ -530,7 +530,7 @@ def SandboxControls():
         if made < settings["groups"]:
             note = (
                 f" You asked for {settings['groups']} groups; the split rules allowed {made}, because some groups' Members"
-                " can't be divided 40% to 60%."
+                " all live in one spot and can't be divided."
             )
         flash(f"A new pretend Meeting: {len(house.participants)} Members in {made} group{'s' if made != 1 else ''}.{note}")
         return redirect(url_for("SandboxControls"))

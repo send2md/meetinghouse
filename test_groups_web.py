@@ -61,8 +61,8 @@ def test_splitting_on_the_site(client):
     assert split["phase"] == "suggesting"
     page = _Text(test_client.get(f"/split/{split['id']}"))
     assert "Suggest a way to split" in page and "The software's way" in page and "Circle 1" in page
-    refused = _Text(test_client.post(f"/split/{split['id']}/suggest", data={"first": ["0"]}, follow_redirects=True))
-    assert "between 40% and 60%" in refused
+    refused = _Text(test_client.post(f"/split/{split['id']}/suggest", data={}, follow_redirects=True))
+    assert "at least one circle" in refused
     later += dt.timedelta(weeks=3)
     with app_module.LOCK:
         app_module.tick_runner.RunTick(house, conn, later, app_module._SpotOf)
