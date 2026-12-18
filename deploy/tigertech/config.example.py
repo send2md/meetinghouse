@@ -49,6 +49,15 @@ os.environ["MEETINGHOUSE_SMTP_USER"] = ""
 os.environ["MEETINGHOUSE_SMTP_PASSWORD"] = ""
 os.environ["MEETINGHOUSE_MAIL_FROM"] = "Meetinghouse <hello@meetinghouse.ai>"
 
+# --- Replying to the Stewards' list by email (see steward_mail.py) -------------
+# A mailbox of its own, which must accept "plus" addresses (stewards+anything@...).
+# Leave MEETINGHOUSE_LIST_ADDRESS empty and Stewards write to the list on the site only.
+os.environ["MEETINGHOUSE_LIST_ADDRESS"] = ""          # e.g. "stewards@meetinghouse.ai"
+os.environ["MEETINGHOUSE_LIST_IMAP_HOST"] = ""
+os.environ["MEETINGHOUSE_LIST_IMAP_PORT"] = "993"
+os.environ["MEETINGHOUSE_LIST_IMAP_USER"] = ""
+os.environ["MEETINGHOUSE_LIST_IMAP_PASSWORD"] = ""
+
 # Where the map's postal-code list is (built by "python3 geo.py build"; the deploy does it).
 # Defaults to postal.db next to the database.
 # os.environ["MEETINGHOUSE_GEO"] = "/home/USERNAME/meetinghouse/data/postal.db"

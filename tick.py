@@ -43,6 +43,12 @@ def main():
     tick_runner.SendRenewalReminders(house, conn, now)
     for topic in closed:
         print(f"{topic.subsection.value}: '{topic.title}' closed {topic.result.value}")
+    import steward_mail
+
+    send = lambda *a: steward_mail.EmailSteward(conn, *a)  # noqa: E731
+    for result in steward_mail.CheckMailbox(lambda raw: steward_mail.HandleReply(house, conn, raw, UtcNow(), send=send)):
+        if result != "posted":
+            print(f"Stewards' list email: {result}")
 
 
 if __name__ == "__main__":

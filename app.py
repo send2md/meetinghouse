@@ -46,6 +46,7 @@ import persistence
 import sameperson
 import security
 import stewards
+import steward_mail
 import tick_runner
 import treasury
 from meetinghouse import (
@@ -114,7 +115,18 @@ def RunTick():
     with LOCK:
         closed = tick_runner.RunTick(house, conn, Now(), _SpotOf)
         tick_runner.SendRenewalReminders(house, conn, Now())
-        return closed
+    CheckStewardMail()
+    return closed
+
+
+def CheckStewardMail():
+    """Post email replies to the Stewards' list (see steward_mail.py)."""
+
+    def Handle(raw):
+        with LOCK:
+            return steward_mail.HandleReply(house, conn, raw, Now(), send=_EmailMember)
+
+    return steward_mail.CheckMailbox(Handle)
 
 
 def SchedulerLoop():
@@ -1919,10 +1931,8 @@ def StewardsPage():
     )
 
 
-def _EmailMember(participant_id, subject, body):
-    member = security.GetMember(conn, participant_id)
-    if member and member["email"]:
-        mailer.Send(member["email"], subject, body + "\n\nThis message is also in Meetinghouse's public log and Daily Summary.")
+def _EmailMember(participant_id, subject, body, reply_to=None):
+    steward_mail.EmailSteward(conn, participant_id, subject, body, reply_to)
 
 
 @app.route("/stewards/list", methods=["GET", "POST"])
@@ -2344,7 +2354,8 @@ def _DescribeLogEntry(entry, now):
     elif kind == "member_moved":
         text = f"{who} moved, proved their new address, and is now in Group {d.get('to_group')}"
     elif kind == "steward_list_message":
-        text = f"{who} wrote to the Stewards' list: {d.get('text')}"
+        how = " by email" if d.get("via") == "email" else ""
+        text = f"{who} wrote to the Stewards' list{how}: {d.get('text')}"
     elif kind == "steward_left_list":
         text = f"{who} left the Stewards' list, handing over to the new Steward"
     elif kind == "split_vote_tied":

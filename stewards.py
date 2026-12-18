@@ -233,9 +233,12 @@ def ListMessages(conn, since=None):
     return [m for m in messages if since is None or m["at"] >= since]
 
 
-def PostToList(house, conn, participant_id, text, now, send=None):
+def PostToList(house, conn, participant_id, text, now, send=None, via="site"):
     """A Steward writes to the list: stored, put in the public log, and emailed
-    to everyone else on the list (by `send(participant_id, subject, body)`)."""
+    to everyone else on the list (by `send(participant_id, subject, body,
+    reply_to)`, where `reply_to` is that Steward's own reply address, or None
+    when replying by email isn't set up; see steward_mail.py). `via`: "site"
+    or "email", recorded in the log."""
     members = ListMembers(conn, now)
     if participant_id not in members:
         raise StewardError("Only the Stewards, and a newly chosen Steward, can write to the Stewards' list.")
@@ -247,12 +250,14 @@ def PostToList(house, conn, participant_id, text, now, send=None):
         (str(uuid.uuid4()), participant_id, text, _Iso(now)),
     )
     conn.commit()
-    _Log(conn, "steward_list_message", now, participant_id=participant_id, text=text)
+    _Log(conn, "steward_list_message", now, participant_id=participant_id, text=text, via=via)
     if send:
+        import steward_mail
+
         name = house.participants[participant_id].name if participant_id in house.participants else "A Steward"
         for other in members:
             if other != participant_id:
-                send(other, f"Stewards' list: a message from {name}", text)
+                send(other, f"Stewards' list: a message from {name}", text, steward_mail.ReplyAddress(conn, other))
 
 
 def LeaveList(conn, participant_id, now):

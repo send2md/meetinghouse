@@ -24,12 +24,12 @@ OUTBOX = []
 log = logging.getLogger("meetinghouse.mail")
 
 
-def Send(to, subject, body):
+def Send(to, subject, body, reply_to=None):
     if not to:
         return False
     sender = os.environ.get("MEETINGHOUSE_MAIL_FROM", "Meetinghouse <no-reply@meetinghouse.ai>")
     if os.environ.get("MEETINGHOUSE_MAIL") != "smtp":
-        OUTBOX.append({"to": to, "subject": subject, "body": body})
+        OUTBOX.append({"to": to, "subject": subject, "body": body, "reply_to": reply_to})
         del OUTBOX[:-200]
         log.info("Email (not sent: MEETINGHOUSE_MAIL isn't 'smtp') to %s: %s", to, subject)
         return True
@@ -37,6 +37,8 @@ def Send(to, subject, body):
     message["From"] = sender
     message["To"] = to
     message["Subject"] = subject
+    if reply_to:
+        message["Reply-To"] = reply_to
     message.set_content(body)
     try:
         port = int(os.environ.get("MEETINGHOUSE_SMTP_PORT", "587"))
