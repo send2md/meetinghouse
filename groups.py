@@ -129,7 +129,9 @@ def Circles(spots):
     another share a circle; a very small group of Members (under 5% of
     everyone, or a single person) counts with the nearest larger circle; and a
     circle holding more than 60% of everyone is cut in two along its longer
-    side, again and again, until none does.
+    side, again and again, until none does. If the circles still can't be
+    combined into two halves of 40% to 60%, the largest is cut the same way
+    until they can.
     """
     ids = sorted(spots)
     if not ids:
@@ -177,8 +179,18 @@ def Circles(spots):
             break  # everyone in it lives at the same spot: it can't be cut
         pieces.remove(too_big)
         pieces.extend(halves)
-    circles = [_Circle(p, spots) for p in pieces]
-    return sorted(circles, key=lambda c: (-c["lat"], c["lon"]))  # numbered north to south
+    circles = sorted((_Circle(p, spots) for p in pieces), key=lambda c: (-c["lat"], c["lon"]))  # numbered north to south
+    # If no way of combining the circles gives each half 40% to 60% (circles of
+    # 25%, 37% and 38%, say), cut the largest circle in two along its longer
+    # side, again and again, until an even split exists.
+    while len(circles) >= 2 and not SoftwareWays(circles) or len(circles) == 1:
+        largest = max(circles, key=lambda c: (len(c["members"]), c["members"][0]))
+        halves = _Bisect(largest["members"], spots)
+        if halves is None:
+            break  # everyone in it lives at the same spot: it can't be cut
+        circles = [c for c in circles if c is not largest] + [_Circle(h, spots) for h in halves]
+        circles.sort(key=lambda c: (-c["lat"], c["lon"]))
+    return circles
 
 
 def _Bisect(members, spots):

@@ -217,3 +217,14 @@ def test_a_member_who_moves_proves_the_new_address_and_changes_group(client):
     assert (member["town"], member["zip"], member["country"]) == ("Ithaca", "14850", "US")
     assert app_module.house.GroupOf(jane) == "A"  # no group has split, so Group A
     assert persistence.LogEntriesOfKind(app_module.conn, "member_moved")
+
+
+def test_circles_that_cannot_be_split_evenly_are_cut_until_they_can():
+    # Three towns far apart, with 25%, 37% and 38% of the Members: no two halves of 40% to 60%.
+    spots = {}
+    for town, (lat, lon), count in (("north", (45.0, -93.0), 25), ("middle", (40.0, -85.0), 37), ("south", (33.0, -84.0), 38)):
+        for n in range(count):
+            spots[f"{town}{n:02d}"] = (lat + n * 0.0001, lon)  # a few metres apart, all in one circle
+    circles = groups.Circles(spots)
+    assert len(circles) > 3 and sum(len(c["members"]) for c in circles) == 100
+    assert groups.SoftwareWays(circles)
