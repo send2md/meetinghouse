@@ -470,12 +470,81 @@ def _Sandbox():
 
 
 def _SandboxMembers():
+    """Pretend Members to step into: the eight from Ithaca, then one from each
+    group when the sandbox has been made bigger (not all two thousand)."""
+    import sandbox
+
     rows = conn.execute("SELECT username, participant_id FROM credentials ORDER BY username").fetchall()
-    return [
-        {"username": row["username"], "name": house.participants[row["participant_id"]].name}
-        for row in rows
-        if row["participant_id"] in house.participants
-    ]
+    known = [r for r in rows if r["participant_id"] in house.participants]
+    originals = {m[0] for m in sandbox.MEMBERS}
+    many_groups = len({house.GroupOf(r["participant_id"]) for r in known}) > 1
+    picked, seen_groups = [], set()
+    for row in sorted(known, key=lambda r: (r["username"] not in originals, house.GroupOf(r["participant_id"]), r["username"])):
+        group = house.GroupOf(row["participant_id"])
+        if row["username"] not in originals:
+            if group in seen_groups or len(picked) >= 48:
+                continue
+            seen_groups.add(group)
+        name = house.participants[row["participant_id"]].name
+        picked.append({"username": row["username"], "name": f"{name} (Group {group})" if many_groups else name})
+    return picked
+
+
+SANDBOX_REBUILD_GAP = dt.timedelta(minutes=1)
+_sandbox_last_rebuild = {"at": None}
+
+
+@app.route("/sandbox/controls", methods=["GET", "POST"])
+def SandboxControls():
+    """In the practice sandbox only: choose how big the pretend Meeting is, and rebuild it."""
+    global house
+    import shutil
+
+    import sandbox
+
+    if not _Sandbox():
+        abort(404)
+    if request.method == "POST":
+        settings = sandbox.CleanSettings(request.form)
+        last = _sandbox_last_rebuild["at"]
+        if last and time.monotonic() - last < SANDBOX_REBUILD_GAP.total_seconds():
+            flash("The sandbox was just rebuilt. Please wait a minute and try again.")
+            return redirect(url_for("SandboxControls"))
+        with LOCK:
+            _sandbox_last_rebuild["at"] = time.monotonic()
+            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+            for table in tables:
+                conn.execute(f'DELETE FROM "{table}"')
+            conn.commit()
+            shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+            os.makedirs(UPLOAD_DIR, exist_ok=True)
+            sandbox.SaveSettings(DB_PATH, settings)
+            sandbox.Seed(DB_PATH, UPLOAD_DIR, settings=settings)
+            house = persistence.LoadHouse(conn)
+        restart = os.environ.get("MEETINGHOUSE_SANDBOX_RESTART", os.path.expanduser("~/html/sandbox/index.fcgi"))
+        if os.path.exists(restart):
+            os.utime(restart)  # any other copies of the sandbox start fresh and read the new pretend Meeting
+        session.clear()
+        made = len({house.GroupOf(pid) for pid in house.participants})
+        note = ""
+        if made < settings["groups"]:
+            note = (
+                f" You asked for {settings['groups']} groups; the split rules allowed {made}, because some groups' Members"
+                " can't be divided 40% to 60%."
+            )
+        flash(f"A new pretend Meeting: {len(house.participants)} Members in {made} group{'s' if made != 1 else ''}.{note}")
+        return redirect(url_for("SandboxControls"))
+    sizes = {}
+    for pid in house.participants:
+        sizes[house.GroupOf(pid)] = sizes.get(house.GroupOf(pid), 0) + 1
+    return render_template(
+        "sandbox_controls.html",
+        settings=sandbox.LoadSettings(DB_PATH),
+        limits=sandbox.LIMITS,
+        members=len(house.participants),
+        group_sizes=sorted(sizes.items()),
+        conversations=len(house.topics),
+    )
 
 
 @app.route("/sandbox/as/<username>", methods=["POST"])

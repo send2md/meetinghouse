@@ -142,10 +142,19 @@ def Circles(spots):
             i = parent[i]
         return i
 
-    for n, a in enumerate(ids):
-        for b in ids[n + 1:]:
-            if _Km(spots[a], spots[b]) <= CLUSTER_KM:
-                parent[Find(a)] = Find(b)
+    # Members at the very same spot always share a circle, so only distinct
+    # spots need comparing (the same answer, much faster for big groups).
+    at_spot = {}
+    for i in ids:
+        at_spot.setdefault(tuple(spots[i]), []).append(i)
+    for same in at_spot.values():
+        for other in same[1:]:
+            parent[Find(other)] = Find(same[0])
+    places = sorted(at_spot)
+    for n, a in enumerate(places):
+        for b in places[n + 1:]:
+            if _Km(a, b) <= CLUSTER_KM:
+                parent[Find(at_spot[a][0])] = Find(at_spot[b][0])
     clusters = {}
     for i in ids:
         clusters.setdefault(Find(i), []).append(i)

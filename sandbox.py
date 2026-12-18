@@ -5,6 +5,12 @@
 Everyone in it is made up: eight Members in and around Ithaca, New York,
 a few Conversations in each Committee with Comments and Votes, one
 Conversation still waiting for its Question, and one already decided.
+
+The sandbox controls (/sandbox/controls on the sandbox site) can make it
+bigger: more pretend Members spread across towns in the United States, split
+into groups by the real split rules, and more Conversations in each group.
+The last settings chosen are kept in sandbox_settings.json, next to the
+database's folder, so the nightly reset rebuilds the same size of Meeting.
 Nobody can log in to these accounts with a passkey; the sandbox site
 lets visitors step into them instead (see MEETINGHOUSE_SANDBOX in app.py).
 
@@ -15,7 +21,9 @@ that already has Members in it.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
+import random
 import struct
 import sys
 import zlib
@@ -23,7 +31,7 @@ import zlib
 import persistence
 import security
 import stewards
-from meetinghouse import RuleChange, Subsection, UtcNow, VoteChoice
+from meetinghouse import PollResult, RuleChange, Subsection, UtcNow, VoteChoice
 
 MEMBERS = [
     # user name, name, town, postal code, photo color
@@ -53,9 +61,12 @@ def _Photo(color, size=160):
     )
 
 
-def Seed(db_path, upload_dir, now=None):
+def Seed(db_path, upload_dir, now=None, settings=None):
+    """Fill the empty database at `db_path`. `settings`: see DEFAULTS and LIMITS."""
+    settings = CleanSettings(settings)
     now = now or UtcNow().replace(microsecond=0)
     conn = persistence.Connect(db_path)
+    conn.execute("PRAGMA synchronous = OFF")  # pretend data: speed over safety
     security.InitSchema(conn)
     house = persistence.LoadHouse(conn)
     if house.participants:
@@ -200,6 +211,18 @@ def Seed(db_path, upload_dir, now=None):
     )
     Comment(talk, "dorothy", "It's low so that a bully can't hide behind a quiet majority. The Threshold still needs half of us to Vote.", Ago(2))
 
+    # A bigger Meeting, when the sandbox controls ask for one.
+    rng = random.Random(f"{settings['members']}-{settings['groups']}-{settings['conversations']}-{settings['taking_part']}")
+    spots = {pid: ITHACA for pid in people.values()}
+    if settings["members"] > len(people):
+        more, more_joins = _AddMembers(house, conn, upload_dir, people, settings["members"] - len(people), rng, now)
+        spots.update(more)
+        joins += more_joins
+    if settings["groups"] > 1:
+        _MakeGroups(house, conn, spots, settings["groups"], rng, now)
+    if settings["conversations"]:
+        _AddConversations(house, conn, spots, settings["conversations"], settings["taking_part"], rng, now)
+
     for topic in house.topics.values():
         persistence.SaveTopic(conn, topic)
     for entry in sorted(joins + house.event_log, key=lambda e: e["at"]):
@@ -224,10 +247,282 @@ def Seed(db_path, upload_dir, now=None):
     return people
 
 
+# --- A bigger pretend Meeting (the sandbox controls) ----------------------------------
+
+DEFAULTS = {"members": 8, "groups": 1, "conversations": 0, "taking_part": 40}
+LIMITS = {"members": (8, 5000), "groups": (1, 100), "conversations": (0, 10), "taking_part": (0, 100)}
+
+# Towns across the United States for the extra pretend Members:
+# (town, postal code, latitude, longitude, how many to put there, roughly).
+TOWNS = [
+    ("Seattle", "98101", 47.61, -122.33, 5), ("Tacoma", "98402", 47.25, -122.44, 2), ("Spokane", "99201", 47.66, -117.43, 2),
+    ("Portland", "97201", 45.52, -122.68, 4), ("Eugene", "97401", 44.05, -123.09, 2), ("Bend", "97701", 44.06, -121.31, 1),
+    ("Boise", "83702", 43.62, -116.20, 2), ("Missoula", "59801", 46.87, -113.99, 1), ("Billings", "59101", 45.78, -108.50, 1),
+    ("San Francisco", "94102", 37.78, -122.42, 5), ("Oakland", "94607", 37.80, -122.27, 3), ("San Jose", "95113", 37.34, -121.89, 3),
+    ("Sacramento", "95814", 38.58, -121.49, 3), ("Fresno", "93721", 36.74, -119.79, 2), ("Los Angeles", "90012", 34.05, -118.24, 6),
+    ("Pasadena", "91101", 34.15, -118.14, 2), ("Long Beach", "90802", 33.77, -118.19, 2), ("San Diego", "92101", 32.72, -117.16, 4),
+    ("Santa Barbara", "93101", 34.42, -119.70, 1), ("Redding", "96001", 40.59, -122.39, 1), ("Eureka", "95501", 40.80, -124.16, 1),
+    ("Reno", "89501", 39.53, -119.81, 2), ("Las Vegas", "89101", 36.17, -115.14, 3), ("Phoenix", "85004", 33.45, -112.07, 4),
+    ("Tucson", "85701", 32.22, -110.97, 2), ("Flagstaff", "86001", 35.20, -111.65, 1), ("Salt Lake City", "84101", 40.76, -111.89, 3),
+    ("Provo", "84601", 40.23, -111.66, 1), ("Albuquerque", "87102", 35.08, -106.65, 2), ("Santa Fe", "87501", 35.69, -105.94, 1),
+    ("Denver", "80202", 39.75, -104.99, 4), ("Boulder", "80302", 40.02, -105.27, 2), ("Colorado Springs", "80903", 38.83, -104.82, 2),
+    ("Cheyenne", "82001", 41.14, -104.82, 1), ("Rapid City", "57701", 44.08, -103.23, 1), ("Fargo", "58102", 46.88, -96.79, 1),
+    ("Sioux Falls", "57104", 43.55, -96.73, 1), ("Omaha", "68102", 41.26, -95.94, 2), ("Lincoln", "68508", 40.81, -96.70, 1),
+    ("Wichita", "67202", 37.69, -97.34, 2), ("Kansas City", "64106", 39.10, -94.58, 3), ("St. Louis", "63101", 38.63, -90.20, 3),
+    ("Oklahoma City", "73102", 35.47, -97.52, 2), ("Tulsa", "74103", 36.15, -95.99, 2), ("Dallas", "75201", 32.78, -96.80, 5),
+    ("Fort Worth", "76102", 32.75, -97.33, 3), ("Austin", "78701", 30.27, -97.74, 4), ("San Antonio", "78205", 29.42, -98.49, 4),
+    ("Houston", "77002", 29.76, -95.37, 5), ("El Paso", "79901", 31.76, -106.49, 2), ("Lubbock", "79401", 33.58, -101.85, 1),
+    ("Minneapolis", "55401", 44.98, -93.27, 4), ("St. Paul", "55101", 44.95, -93.09, 2), ("Duluth", "55802", 46.79, -92.10, 1),
+    ("Des Moines", "50309", 41.59, -93.62, 2), ("Iowa City", "52240", 41.66, -91.53, 1), ("Madison", "53703", 43.07, -89.40, 2),
+    ("Milwaukee", "53202", 43.04, -87.91, 3), ("Chicago", "60602", 41.88, -87.63, 6), ("Evanston", "60201", 42.05, -87.69, 2),
+    ("Springfield", "62701", 39.80, -89.65, 1), ("Indianapolis", "46204", 39.77, -86.16, 3), ("Bloomington", "47404", 39.17, -86.53, 1),
+    ("Detroit", "48226", 42.33, -83.05, 3), ("Ann Arbor", "48104", 42.28, -83.74, 2), ("Grand Rapids", "49503", 42.96, -85.67, 2),
+    ("Columbus", "43215", 39.96, -83.00, 3), ("Cleveland", "44113", 41.50, -81.69, 3), ("Cincinnati", "45202", 39.10, -84.51, 3),
+    ("Louisville", "40202", 38.25, -85.76, 2), ("Lexington", "40507", 38.05, -84.50, 2), ("Nashville", "37203", 36.16, -86.78, 3),
+    ("Memphis", "38103", 35.15, -90.05, 2), ("Knoxville", "37902", 35.96, -83.92, 2), ("Little Rock", "72201", 34.75, -92.29, 2),
+    ("New Orleans", "70112", 29.95, -90.07, 3), ("Baton Rouge", "70801", 30.45, -91.19, 1), ("Jackson", "39201", 32.30, -90.18, 1),
+    ("Birmingham", "35203", 33.52, -86.81, 2), ("Atlanta", "30303", 33.75, -84.39, 5), ("Savannah", "31401", 32.08, -81.09, 1),
+    ("Tallahassee", "32301", 30.44, -84.28, 1), ("Jacksonville", "32202", 30.33, -81.66, 2), ("Orlando", "32801", 28.54, -81.38, 3),
+    ("Tampa", "33602", 27.95, -82.46, 3), ("Miami", "33130", 25.77, -80.20, 4), ("Gainesville", "32601", 29.65, -82.32, 1),
+    ("Charleston", "29401", 32.78, -79.93, 2), ("Columbia", "29201", 34.00, -81.03, 1), ("Charlotte", "28202", 35.23, -80.84, 3),
+    ("Raleigh", "27601", 35.78, -78.64, 3), ("Durham", "27701", 35.99, -78.90, 2), ("Asheville", "28801", 35.60, -82.55, 1),
+    ("Richmond", "23219", 37.54, -77.44, 2), ("Norfolk", "23510", 36.85, -76.29, 2), ("Charlottesville", "22902", 38.03, -78.48, 1),
+    ("Washington", "20001", 38.90, -77.02, 5), ("Baltimore", "21202", 39.29, -76.61, 3), ("Wilmington", "19801", 39.74, -75.55, 1),
+    ("Philadelphia", "19107", 39.95, -75.16, 5), ("Pittsburgh", "15222", 40.44, -80.00, 3), ("Harrisburg", "17101", 40.26, -76.88, 1),
+    ("State College", "16801", 40.79, -77.86, 1), ("Newark", "07102", 40.74, -74.17, 2), ("Princeton", "08542", 40.35, -74.66, 1),
+    ("New York", "10001", 40.75, -73.99, 7), ("Brooklyn", "11201", 40.69, -73.99, 4), ("Albany", "12207", 42.65, -73.75, 2),
+    ("Syracuse", "13202", 43.05, -76.15, 2), ("Rochester", "14604", 43.16, -77.61, 2), ("Buffalo", "14202", 42.89, -78.88, 2),
+    ("Binghamton", "13901", 42.10, -75.91, 1), ("Hartford", "06103", 41.77, -72.67, 2), ("New Haven", "06510", 41.31, -72.92, 2),
+    ("Providence", "02903", 41.82, -71.41, 2), ("Boston", "02108", 42.36, -71.06, 5), ("Cambridge", "02139", 42.37, -71.10, 2),
+    ("Worcester", "01608", 42.26, -71.80, 1), ("Northampton", "01060", 42.32, -72.63, 1), ("Burlington", "05401", 44.48, -73.21, 1),
+    ("Concord", "03301", 43.21, -71.54, 1), ("Portland", "04101", 43.66, -70.26, 2), ("Bangor", "04401", 44.80, -68.77, 1),
+]
+
+FIRST_NAMES = """Abigail Adam Ada Alice Amir Ana Andre Anika Ben Beatriz Caleb Carmen Chloe Daniel Diego Eleanor Eli Elena
+Emma Esther Ezra Fatima Felix Frances George Gloria Hana Henry Isaac Iris Isabel Jack James Jasmine Joan John Jonah Julia
+Kai Kenji Laila Leo Lena Lucy Luis Maya Mei Miriam Mohammed Nadia Naomi Nina Noah Olivia Omar Oscar Paul Priya Quinn Rafael
+Rebecca Rosa Ruby Sam Sara Simon Sofia Tess Theo Uma Victor Walter Wendy Xavier Yara Yusuf Zoe""".split()
+LAST_NAMES = """Adams Ahmed Anderson Baker Banerjee Bennett Brooks Castillo Chang Clark Cohen Cruz Davis Diaz Edwards Evans
+Fischer Flores Foster Garcia Gonzalez Gray Green Hall Harris Hayes Hernandez Hill Hughes Ito Jackson Jensen Johnson Kaur Kelly
+Kim Kowalski Lee Lewis Lopez Martin Martinez Mendoza Miller Mitchell Morales Murphy Nakamura Nelson Nguyen Novak Olsen Ortiz
+Patel Perez Peterson Quinn Ramirez Reed Reyes Rivera Roberts Robinson Rossi Russell Sanchez Santos Schmidt Scott Shah Silva
+Singh Smith Sullivan Taylor Thomas Torres Tran Turner Walker Wang Ward Washington White Williams Wilson Wong Wright Young""".split()
+
+SUBJECTS = [
+    ("A community garden", "There's an empty lot near the library. Could we turn it into a garden?", "Shall we ask the town for the lot to make a community garden?"),
+    ("A tool library", "Most of us own a drill we use twice a year. What if we shared tools instead?", "Shall we start a tool library?"),
+    ("Quiet hours for leaf blowers", "The leaf blowers start at 7 on Saturdays.", "Shall we ask neighbors to use leaf blowers only after 9?"),
+    ("A bus shelter on the main road", "People wait for the bus in the rain and snow.", "Shall we ask the transit office for a shelter?"),
+    ("Saturday market", "A farmers' market would bring people downtown.", "Shall we start a Saturday market this summer?"),
+    ("Street lights", "Some streets are very dark at night.", "Shall we ask the town to add street lights on the darkest streets?"),
+    ("Welcoming newcomers", "New neighbors often don't know anyone for months.", "Shall we put together a welcome basket for newcomers?"),
+    ("A crosswalk by the school", "Cars go fast past the elementary school.", "Shall we ask for a crosswalk with a light by the school?"),
+    ("Recycling glass", "Our recycling no longer takes glass.", "Shall we set up a glass drop-off once a month?"),
+    ("Swimming lessons", "Many children here never learn to swim.", "Shall we raise money for free summer swimming lessons?"),
+    ("Snow shoveling for elders", "Some older neighbors can't clear their walks.", "Shall we organize volunteers to shovel for elders?"),
+    ("A mural downtown", "The wall by the post office is blank and gray.", "Shall we commission a mural for the post office wall?"),
+]
+REASONS = {
+    "yes": ["It would help a lot of people.", "Worth trying for a year.", "I'd volunteer for this.", "Small cost, real benefit.",
+            "My children would use it.", "We've talked about this long enough."],
+    "no": ["I don't think we can keep it going.", "It costs more than it seems.", "I'd rather we fix what we have first.",
+           "Not everyone was asked yet."],
+    "abstain": ["I'm not sure, but I won't stand in the way.", "I see both sides.", "Fine with me if others want it."],
+}
+COMMENTS = [
+    "I like this idea.", "Who would look after it?", "My neighbor tried something like this in another town; it worked well.",
+    "Could we start small and see?", "What would it cost?", "I'd help on weekends.", "Let's hear from the people nearest to it.",
+    "I'm worried about upkeep, but I'm open to it.", "This came up last year too.", "Count me in.",
+]
+
+
+def CleanSettings(raw):
+    """The settings with every number inside its limits (missing ones take the defaults)."""
+    settings = dict(DEFAULTS)
+    for key, (low, high) in LIMITS.items():
+        try:
+            value = int(str((raw or {}).get(key, settings[key])).strip())
+        except (TypeError, ValueError):
+            value = settings[key]
+        settings[key] = max(low, min(high, value))
+    settings["groups"] = min(settings["groups"], max(1, settings["members"] // 10))  # at least ~10 Members a group
+    return settings
+
+
+def SettingsPath(db_path):
+    """Where the sandbox remembers its last settings, so the nightly reset keeps them:
+    next to the folder holding the database (outside it, since the reset empties it)."""
+    return os.environ.get("MEETINGHOUSE_SANDBOX_SETTINGS") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(db_path))), "sandbox_settings.json"
+    )
+
+
+def LoadSettings(db_path):
+    try:
+        with open(SettingsPath(db_path)) as f:
+            return CleanSettings(json.load(f))
+    except (OSError, ValueError):
+        return dict(DEFAULTS)
+
+
+def SaveSettings(db_path, settings):
+    with open(SettingsPath(db_path), "w") as f:
+        json.dump(CleanSettings(settings), f)
+
+
+ITHACA = (42.44, -76.50)
+
+
+def _AddMembers(house, conn, upload_dir, people, count, rng, now):
+    """`count` more pretend Members, spread across TOWNS. Returns {participant id: (lat, lon)}."""
+    spots = {}
+    used = set(people)
+    weights = [t[4] for t in TOWNS]
+    joins = []
+    for n in range(count):
+        town, zip_code, lat, lon, _ = rng.choices(TOWNS, weights)[0]
+        first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
+        username = f"{first}.{last}".lower()
+        k = 2
+        while username in used:
+            username = f"{first}.{last}{k}".lower()
+            k += 1
+        used.add(username)
+        joined = now - dt.timedelta(days=rng.randint(20, 300))
+        person = house.RegisterParticipant(f"{first} {last}")
+        person.SignForm(signed_date=(joined + dt.timedelta(days=rng.randint(0, 15))).date())
+        persistence.SaveParticipant(conn, person)
+        persistence.SetCredentials(conn, person.id, username, security.NO_PASSWORD)
+        security.CreatePendingStatus(conn, person.id)
+        security.MarkActivated(conn, person.id, joined)
+        folder = os.path.join(upload_dir, person.id)
+        os.makedirs(folder, exist_ok=True)
+        photo = os.path.join(folder, "photo.png")
+        with open(photo, "wb") as f:
+            f.write(_Photo((rng.randint(70, 210), rng.randint(70, 190), rng.randint(70, 200)), size=64))
+        security.UpdateMember(
+            conn, person.id, email=f"{username}@example.com", town=town, zip=zip_code, country="United States", photo_path=photo,
+            verified_at=joined, verified_country="United States", verified_ref="sandbox",
+        )
+        people[username] = person.id
+        spots[person.id] = (lat, lon)
+        joins.append({"kind": "member_joined", "at": joined, "participant_id": person.id})
+    return spots, joins
+
+
+def _MakeGroups(house, conn, spots, wanted, rng, now):
+    """Split the Meeting, the largest group first, until there are `wanted`
+    groups, using the real split rules (circles, the software's ways, a passed
+    "Should Group X split?" Rules Vote). Returns the groups made, in order."""
+    import groups
+    import ranked
+
+    groups.InitSchema(conn)
+    made = []
+    stuck = set()
+    step = 0
+    while True:
+        members = {}
+        for pid in spots:
+            members.setdefault(house.GroupOf(pid), []).append(pid)
+        if len(members) >= wanted:
+            break
+        candidates = [g for g in sorted(members, key=lambda g: (-len(members[g]), g)) if g not in stuck and len(members[g]) >= 4]
+        if not candidates:
+            break
+        group = candidates[0]
+        circles = groups.Circles({pid: spots[pid] for pid in members[group]})
+        ways = groups.SoftwareWays(circles)
+        if not ways:
+            stuck.add(group)
+            continue
+        step += 1
+        when = now - dt.timedelta(days=max(10, 150 - step * 3))
+        voters = rng.sample(members[group], min(len(members[group]), 12))
+        topic = house.CreateTopic(
+            voters[0], Subsection.RULES, f"Should Group {group} split?", when,
+            description=f"Group {group} has {len(members[group])} Members now. Smaller groups would let more of us know each other.",
+            poll_question=f"Should Group {group} split?", group=group, split_group=group,
+        )
+        for pid in voters:
+            house.MarkRead(topic.id, pid, when + dt.timedelta(hours=1))
+            house.CastVote(topic.id, pid, VoteChoice.YES, rng.choice(REASONS["yes"]), when + dt.timedelta(hours=2))
+        topic.closed, topic.closed_at, topic.result = True, when + dt.timedelta(days=21), PollResult.PASSED
+        split_id = f"sandbox-split-{step}"
+        choice_ids = []
+        for label, first_half in ways:
+            choice_id = f"{split_id}-{len(choice_ids) + 1}"
+            choice_ids.append(choice_id)
+            conn.execute(
+                "INSERT INTO split_choices (id, split_id, author_id, label, first_half_json, at) VALUES (?, ?, NULL, ?, ?, ?)",
+                (choice_id, split_id, label, json.dumps(first_half), (when + dt.timedelta(days=21)).isoformat()),
+            )
+        rankings = [list(choice_ids) for _ in voters]
+        for pid, ranking in zip(voters, rankings):
+            conn.execute(
+                "INSERT INTO split_ballots (split_id, participant_id, ranking_json, reason, at) VALUES (?, ?, ?, ?, ?)",
+                (split_id, pid, json.dumps(ranking), "The most even split.", (when + dt.timedelta(days=30)).isoformat()),
+            )
+        count = ranked.Count(rankings, choice_ids, seats=1, to_end=True)
+        first = set(ways[0][1])
+        sizes = {}
+        for i, circle in enumerate(circles):
+            half = group + ("A" if (i in first) == (0 in first) else "B")
+            for pid in circle["members"]:
+                house.member_groups[pid] = half
+                persistence.SetMemberGroup(conn, pid, half)
+            sizes[half] = sizes.get(half, 0) + len(circle["members"])
+        closed = when + dt.timedelta(days=60)
+        conn.execute(
+            "INSERT INTO splits (id, group_name, topic_id, phase, frozen_at, spots_json, circles_json, last_change, voting_started,"
+            " closed_at, result_json) VALUES (?, ?, ?, 'done', ?, ?, ?, ?, ?, ?, ?)",
+            (split_id, group, topic.id, when.isoformat(), json.dumps({pid: spots[pid] for pid in members[group]}),
+             json.dumps(circles), closed.isoformat(), (when + dt.timedelta(days=30)).isoformat(), closed.isoformat(),
+             json.dumps({"winner": choice_ids[0], "rounds": count["rounds"], "sizes": sizes})),
+        )
+        conn.commit()
+        persistence.LogEvent(conn, {"kind": "split_map_frozen", "at": when, "group": group, "topic_id": topic.id, "members": len(members[group])})
+        persistence.LogEvent(conn, {"kind": "group_split", "at": closed, "split_id": split_id, "group": group, "sizes": sizes})
+        made.append(group)
+    return made
+
+
+def _AddConversations(house, conn, spots, per_group, taking_part, rng, now):
+    """`per_group` Forum Conversations in each group, with Comments, and Votes
+    from about `taking_part` percent of the group's Members."""
+    members = {}
+    for pid in spots:
+        members.setdefault(house.GroupOf(pid), []).append(pid)
+    topics = []
+    for group in sorted(members):
+        people = members[group]
+        for n, (title, words, question) in enumerate(rng.sample(SUBJECTS, min(per_group, len(SUBJECTS)))):
+            start = now - dt.timedelta(days=rng.randint(2, 18), hours=rng.randint(0, 23))
+            author = rng.choice(people)
+            has_question = n % 3 != 2  # some stay a Discussion, without a Question yet
+            topic = house.CreateTopic(
+                author, Subsection.FORUM, f"{title} for Group {group}", start, description=words,
+                poll_question=question if has_question else None, group=group,
+            )
+            for k, pid in enumerate(rng.sample(people, min(len(people), rng.randint(2, 6)))):
+                house.AddPost(topic.id, pid, rng.choice(COMMENTS), start + dt.timedelta(hours=3 + k * 5))
+            lookers = rng.sample(people, max(1, round(len(people) * min(1.0, taking_part / 100 * 1.6))))
+            for pid in lookers:
+                house.MarkRead(topic.id, pid, start + dt.timedelta(hours=rng.randint(1, 40)))
+            if has_question:
+                for pid in rng.sample(people, round(len(people) * taking_part / 100)):
+                    choice = rng.choices(["yes", "no", "abstain"], [6, 2, 2])[0]
+                    vote = {"yes": VoteChoice.YES, "no": VoteChoice.NO, "abstain": VoteChoice.ABSTAIN}[choice]
+                    house.CastVote(topic.id, pid, vote, rng.choice(REASONS[choice]), start + dt.timedelta(hours=rng.randint(2, 44)))
+            topics.append(topic)
+    return topics
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     db = sys.argv[1]
     uploads = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(db)), "uploads")
-    made = Seed(db, uploads)
+    chosen = LoadSettings(db)
+    made = Seed(db, uploads, settings=chosen)
     print(f"Made a sandbox Meeting with {len(made)} Members in {db}")
