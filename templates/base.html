@@ -27,6 +27,9 @@
           <a href="{{ url_for('DistributePointsPage') }}" class="sub {{ 'active' if ep == 'DistributePointsPage' }}">Distribute the Points</a>
           <a href="{{ url_for('Words') }}" class="{{ 'active' if ep == 'Words' }}">Words</a>
           <a href="{{ url_for('FromTheFounder') }}" class="{{ 'active' if ep == 'FromTheFounder' }}">From the Founder</a>
+          {% if not sandbox %}
+          <a href="{{ sandbox_url }}">Practice sandbox</a>
+          {% endif %}
         </div>
       </div>
       <div class="menu">

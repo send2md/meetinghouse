@@ -334,3 +334,13 @@ def test_sandbox_settings_stay_within_their_limits():
     }
     assert sandbox.CleanSettings({"members": 40, "groups": 40})["groups"] == 4  # at most one group per 10 Members
     assert sandbox.CleanSettings(None) == sandbox.DEFAULTS
+
+
+def test_the_real_site_links_to_the_practice_sandbox(client, monkeypatch):
+    test_client, app_module = client
+    monkeypatch.delenv("MEETINGHOUSE_SANDBOX", raising=False)
+    front = test_client.get("/login").data.decode()
+    assert "Practice in the sandbox" in front and "https://sandbox.meetinghouse.ai/" in front
+    assert "Practice sandbox" in test_client.get("/design").data.decode()  # in the About menu too
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    assert "Practice in the sandbox" not in test_client.get("/login").data.decode()  # not inside the sandbox itself
