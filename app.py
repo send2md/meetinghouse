@@ -209,6 +209,7 @@ def InjectHelpers():
         "house_group": house.GroupOf,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
+        "sandbox_url": os.environ.get("MEETINGHOUSE_SANDBOX_URL", "https://sandbox.meetinghouse.ai/"),
         "participant_name": participant_name,
         "current_participant": g.get("participant", None),
         "Subsection": Subsection,
