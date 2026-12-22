@@ -132,6 +132,16 @@ fieldset.card legend { font-weight: 600; color: var(--accent); padding: 0 0.3rem
 code { font-family: "Courier New", monospace; font-size: 0.9em; word-break: break-all; }
 .member-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; float: right; margin-left: 1rem; }
 
+.map-key { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.3rem 0; }
+.map-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.map-key i { width: 0.8rem; height: 0.8rem; border-radius: 50%; display: inline-block; }
+/* The practice sandbox: "sandbox" across the page at an angle, thin and red, never in the way. */
+.sandbox-mark { position: fixed; inset: 0; pointer-events: none; z-index: 9999; display: flex; align-items: center;
+  justify-content: center; overflow: hidden; }
+.sandbox-mark span { transform: rotate(-30deg); font-size: 18vw; font-weight: 100; letter-spacing: 0.08em;
+  color: transparent; -webkit-text-stroke: 1px rgba(200, 30, 30, 0.45); text-transform: lowercase; white-space: nowrap;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+@media print { .sandbox-mark { display: none; } }
 .sandbox-banner { background: #fff4d6; border-bottom: 1px solid #e8d49a; padding: 0.5rem 1rem; text-align: center; }
 
 .front { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; max-width: 980px; margin: 1rem auto; }

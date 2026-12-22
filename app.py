@@ -183,6 +183,9 @@ def FormatDateTime(value):
     return "" if value is None else value.strftime("%Y-%m-%d %H:%M UTC")
 
 
+GROUP_COLOURS = ["#7a5a2e", "#2f6f9f", "#b5452f", "#3f8a4f", "#8a4fa0", "#c08a1e", "#1f8a8a", "#a03a6a", "#5a6a2e", "#4a4a8a"]
+
+
 @app.context_processor
 def InjectHelpers():
     def participant_name(participant_id):
@@ -209,6 +212,8 @@ def InjectHelpers():
         "house_group": house.GroupOf,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
+        "group_colours": GROUP_COLOURS,
+        "group_colour": lambda i: GROUP_COLOURS[i % len(GROUP_COLOURS)],
         "sandbox_url": os.environ.get("MEETINGHOUSE_SANDBOX_URL", "https://sandbox.meetinghouse.ai/"),
         "participant_name": participant_name,
         "current_participant": g.get("participant", None),
@@ -1954,11 +1959,16 @@ def _MapDots(now):
             unplaced += 1
             continue
         key = geo.RoughSpot(*spot)
-        square = squares.setdefault(key, {"lat": key[0], "lon": key[1], "count": 0, "towns": set()})
+        square = squares.setdefault(key, {"lat": key[0], "lon": key[1], "count": 0, "towns": set(), "groups": {}})
         square["count"] += 1
+        group = house.GroupOf(participant.id)
+        square["groups"][group] = square["groups"].get(group, 0) + 1
         if member["town"]:
             square["towns"].add(member["town"].strip())
-    dots = [dict(d, towns=sorted(d["towns"])) for d in squares.values()]
+    dots = [
+        dict(d, towns=sorted(d["towns"]), group=max(sorted(d["groups"]), key=lambda g: d["groups"][g]))
+        for d in squares.values()
+    ]
     return dots, unplaced
 
 
@@ -1968,8 +1978,9 @@ def MemberMap():
     now = Now()
     available = _Locator().Available()
     dots, unplaced = _MapDots(now) if available else ([], 0)
+    groups = sorted({d["group"] for d in dots})
     return render_template(
-        "map.html", dots=dots, unplaced=unplaced, available=available,
+        "map.html", dots=dots, unplaced=unplaced, available=available, groups=groups,
         members=sum(d["count"] for d in dots) + unplaced,
     )
 

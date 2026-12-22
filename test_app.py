@@ -344,3 +344,11 @@ def test_the_real_site_links_to_the_practice_sandbox(client, monkeypatch):
     assert "Practice sandbox" in test_client.get("/design").data.decode()  # in the About menu too
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
     assert "Practice in the sandbox" not in test_client.get("/login").data.decode()  # not inside the sandbox itself
+
+
+def test_the_sandbox_is_marked_sandbox_and_the_real_site_is_not(client, monkeypatch):
+    test_client, app_module = client
+    monkeypatch.delenv("MEETINGHOUSE_SANDBOX", raising=False)
+    assert 'class="sandbox-mark"' not in test_client.get("/login").data.decode()
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    assert '<div class="sandbox-mark" aria-hidden="true"><span>sandbox</span></div>' in test_client.get("/login").data.decode()
