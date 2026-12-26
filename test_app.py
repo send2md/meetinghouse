@@ -116,8 +116,11 @@ def test_front_page_is_the_dashboard_once_logged_in(client):
     test_client, _ = client
     Register(test_client, "janedoe")
     resp = test_client.get("/")
-    assert b"Forum Committee" in resp.data
     assert b"haven't finished joining" in resp.data
+    page = resp.data.decode()
+    for name in ("forum", "rules", "jury"):  # one link to each Committee's own page
+        assert f'href="/subsection/{name}"' in page
+    assert "Open Conversations" not in page
 
 
 def test_previously_collected_thumbprints_and_maiden_names_are_erased(client):
@@ -249,21 +252,17 @@ def test_design_page_is_public_and_linked_from_the_front_page(client):
     assert "Yes-Abstain-No: Vote at once, then two checks" in text
 
 
-def test_tutorial_is_public_and_linked_from_the_front_page(client):
+def test_there_is_no_how_to_use_page(client):
     test_client, _ = client
-    assert 'href="/tutorial"' in test_client.get("/").data.decode()
-    page = test_client.get("/tutorial")
-    assert page.status_code == 200
-    text = page.data.decode()
-    assert "How to use Meetinghouse" in text and "tutorial/votes.png" in text
-    assert test_client.get("/static/tutorial/votes.png").status_code == 200
+    assert "How to use Meetinghouse" not in test_client.get("/").data.decode()
+    assert test_client.get("/tutorial").status_code == 404
 
 
 def test_always_the_welcome_page_never_a_plain_log_in(client):
     test_client, _ = client
     for url in ("/", "/", "/login"):
         page = test_client.get(url).data.decode()
-        assert "Just look around?" in page and "How to use Meetinghouse" in page and "How Meetinghouse works" in page
+        assert "Just look around?" in page and "How Meetinghouse works" in page
     page = test_client.post("/login", data={"username": ""}).data.decode()
     assert "Just look around?" in page
 
@@ -352,3 +351,10 @@ def test_the_sandbox_is_marked_sandbox_and_the_real_site_is_not(client, monkeypa
     assert 'class="sandbox-mark"' not in test_client.get("/login").data.decode()
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
     assert '<div class="sandbox-mark" aria-hidden="true"><span>sandbox</span></div>' in test_client.get("/login").data.decode()
+
+
+def test_the_rules_page_shows_conversations_then_treasury_then_stewards(client):
+    test_client, _ = client
+    page = test_client.get("/subsection/rules").data.decode()
+    assert page.index("No Conversations yet") < page.index("<h3>Treasury</h3>") < page.index("<h3>Stewards</h3>")
+    assert 'class="committee-tabs"' in page and 'href="/subsection/jury"' in page
