@@ -306,11 +306,26 @@ def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, 
     page = test_client.get("/sandbox/controls")
     assert page.status_code == 200 and b"Rebuild the pretend Meeting" in page.data
 
+    import os
+
+    import sandbox
+
+    restart = tmp_path / "index.fcgi"
+    restart.write_text("")
+    os.utime(restart, (1, 1))
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX_RESTART", str(restart))
+    test_client.get("/sandbox/controls")  # the sandbox notes which database file it has open
+    # In the sandbox a rebuild runs as its own process; here it runs at once.
+    monkeypatch.setitem(app_module._sandbox_rebuild_runner, "run", sandbox.Rebuild)
     resp = test_client.post(
         "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}, follow_redirects=True
     )
-    assert b"A new pretend Meeting: 300 Members" in resp.data
+    assert b"Rebuilding the pretend Meeting" in resp.data
+    assert os.stat(restart).st_mtime > 1  # the web server is told to start fresh copies
+    assert b"300 pretend Members" in resp.data  # this copy noticed the new database and read it
     house = app_module.house
+    photo = test_client.get(f"/photo/{sorted(house.participants)[-1]}")
+    assert photo.status_code == 200  # photos moved to where the sandbox keeps uploads
     assert len(house.participants) == 300 and "Old User" not in {p.name for p in house.participants.values()}
     made = {house.GroupOf(pid) for pid in house.participants}
     assert 2 <= len(made) <= 8 and all(g.startswith("A") for g in made)
@@ -321,8 +336,13 @@ def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, 
     front = test_client.get("/login").data.decode()
     assert front.count('action="/sandbox/as/') <= 48 + 8  # not a button for every pretend Member
 
+    # While a rebuild is under way, another can't start.
+    monkeypatch.setitem(app_module._sandbox_rebuild_runner, "run", lambda db, uploads: None)
+    test_client.post("/sandbox/controls", data={"members": "8"})
+    page = test_client.get("/sandbox/controls").data.decode()
+    assert "Rebuilding now" in page and "disabled" in page
     again = test_client.post("/sandbox/controls", data={"members": "8"}, follow_redirects=True)
-    assert b"just rebuilt" in again.data and len(app_module.house.participants) == 300
+    assert b"already being rebuilt" in again.data and len(app_module.house.participants) == 300
 
 
 def test_sandbox_settings_stay_within_their_limits():

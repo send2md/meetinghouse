@@ -14,6 +14,9 @@
   {% endif %}
 </div>
 
+{% if rebuilding %}
+<div class="card notice"><p><strong>Rebuilding now</strong> (started {{ rebuilding.strftime("%H:%M") }} UTC). Reload this page in a minute to see the new pretend Meeting.</p></div>
+{% endif %}
 <form class="card" method="post">
   <h2>Rebuild</h2>
   <p><label>Members
@@ -31,7 +34,7 @@
   <p><label>Members who Vote (%)
     <input type="number" name="taking_part" value="{{ settings.taking_part }}" min="{{ limits.taking_part[0] }}" max="{{ limits.taking_part[1] }}" required></label>
     <span class="muted">How many of a group's Members Vote on each of its Questions.</span></p>
-  <p><button type="submit">Rebuild the pretend Meeting</button>
-    <span class="muted">A big Meeting takes a few seconds.</span></p>
+  <p><button type="submit"{% if rebuilding %} disabled{% endif %}>Rebuild the pretend Meeting</button>
+    <span class="muted">A big Meeting takes a minute or two. The sandbox keeps working meanwhile.</span></p>
 </form>
 {% endblock %}
