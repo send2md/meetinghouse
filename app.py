@@ -222,6 +222,33 @@ def InjectHelpers():
     }
 
 
+_db_identity = {"id": None}
+
+
+def _DbIdentity():
+    try:
+        st = os.stat(DB_PATH)
+        return (st.st_ino, st.st_dev)
+    except OSError:
+        return None
+
+
+@app.before_request
+def ReloadIfSandboxReplaced():
+    """In the sandbox, a rebuild swaps in a new database file: read it."""
+    global conn, house
+    if not _Sandbox():
+        return
+    current = _DbIdentity()
+    if _db_identity["id"] is None:
+        _db_identity["id"] = current
+    elif current is not None and current != _db_identity["id"]:
+        with LOCK:
+            _db_identity["id"] = current
+            conn = persistence.Connect(DB_PATH)
+            house = persistence.LoadHouse(conn)
+
+
 @app.before_request
 def LoadCurrentParticipant():
     g.participant = None
@@ -490,49 +517,23 @@ def _SandboxMembers():
     return picked
 
 
-SANDBOX_REBUILD_GAP = dt.timedelta(minutes=1)
-_sandbox_last_rebuild = {"at": None}
+_sandbox_rebuild_runner = {"run": None}  # tests set this to rebuild in the same process
 
 
 @app.route("/sandbox/controls", methods=["GET", "POST"])
 def SandboxControls():
     """In the practice sandbox only: choose how big the pretend Meeting is, and rebuild it."""
-    global house
-    import shutil
-
     import sandbox
 
     if not _Sandbox():
         abort(404)
     if request.method == "POST":
         settings = sandbox.CleanSettings(request.form)
-        last = _sandbox_last_rebuild["at"]
-        if last and time.monotonic() - last < SANDBOX_REBUILD_GAP.total_seconds():
-            flash("The sandbox was just rebuilt. Please wait a minute and try again.")
-            return redirect(url_for("SandboxControls"))
-        with LOCK:
-            _sandbox_last_rebuild["at"] = time.monotonic()
-            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
-            for table in tables:
-                conn.execute(f'DELETE FROM "{table}"')
-            conn.commit()
-            shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-            sandbox.SaveSettings(DB_PATH, settings)
-            sandbox.Seed(DB_PATH, UPLOAD_DIR, settings=settings)
-            house = persistence.LoadHouse(conn)
-        restart = os.environ.get("MEETINGHOUSE_SANDBOX_RESTART", os.path.expanduser("~/html/sandbox/index.fcgi"))
-        if os.path.exists(restart):
-            os.utime(restart)  # any other copies of the sandbox start fresh and read the new pretend Meeting
-        session.clear()
-        made = len({house.GroupOf(pid) for pid in house.participants})
-        note = ""
-        if made < settings["groups"]:
-            note = (
-                f" You asked for {settings['groups']} groups; the split rules allowed {made}, because some groups' Members"
-                " all live in one spot and can't be divided."
-            )
-        flash(f"A new pretend Meeting: {len(house.participants)} Members in {made} group{'s' if made != 1 else ''}.{note}")
+        if sandbox.StartRebuild(DB_PATH, UPLOAD_DIR, settings, run=_sandbox_rebuild_runner["run"]):
+            session.clear()
+            flash("Rebuilding the pretend Meeting. A big one takes a minute or two: reload this page to see when it's ready.")
+        else:
+            flash("The pretend Meeting is already being rebuilt. Reload this page in a minute.")
         return redirect(url_for("SandboxControls"))
     sizes = {}
     for pid in house.participants:
@@ -543,6 +544,7 @@ def SandboxControls():
         limits=sandbox.LIMITS,
         continent_names=sandbox.CONTINENT_NAMES,
         members=len(house.participants),
+        rebuilding=sandbox.RebuildStarted(DB_PATH),
         group_sizes=sorted(sizes.items()),
         conversations=len(house.topics),
     )

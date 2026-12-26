@@ -581,7 +581,94 @@ def _AddConversations(house, conn, spots, per_group, taking_part, rng, now):
     return topics
 
 
+# --- Rebuilding from the sandbox controls, away from the web page ------------------
+
+REBUILD_TIMEOUT = dt.timedelta(minutes=20)
+
+
+def _LockPath(db_path):
+    return os.path.join(os.path.dirname(SettingsPath(db_path)), "sandbox_rebuild.json")
+
+
+def RebuildStarted(db_path, now=None):
+    """When a rebuild now under way started (a datetime), or None. A rebuild
+    that started more than REBUILD_TIMEOUT ago is taken to have failed."""
+    try:
+        with open(_LockPath(db_path)) as f:
+            started = dt.datetime.fromisoformat(json.load(f)["started"])
+    except (OSError, ValueError, KeyError):
+        return None
+    now = now or UtcNow()
+    return started if now - started < REBUILD_TIMEOUT else None
+
+
+def StartRebuild(db_path, upload_dir, settings, run=None):
+    """Save the settings and start rebuilding in a separate process, so a slow
+    rebuild can't be cut off by the web server, and two can't run at once.
+    Returns False if a rebuild is already under way. `run`, for tests: called
+    instead of starting the process."""
+    if RebuildStarted(db_path):
+        return False
+    SaveSettings(db_path, settings)
+    with open(_LockPath(db_path), "w") as f:
+        json.dump({"started": UtcNow().isoformat()}, f)
+    if run:
+        run(db_path, upload_dir)
+        return True
+    import subprocess
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    log = open(os.path.join(os.path.dirname(_LockPath(db_path)), "sandbox_rebuild.log"), "a")
+    subprocess.Popen(
+        [sys.executable, os.path.join(here, "sandbox.py"), "--rebuild", db_path, upload_dir],
+        cwd=here, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True,
+    )
+    return True
+
+
+def Rebuild(db_path, upload_dir):
+    """Build a fresh pretend Meeting beside the one in use, then swap it in.
+    The sandbox keeps working on the old one until the swap; then the web
+    server is told to start fresh copies, which read the new one."""
+    import shutil
+    import sqlite3
+
+    try:
+        settings = LoadSettings(db_path)
+        building_db = db_path + ".building"
+        building_uploads = upload_dir.rstrip("/") + ".building"
+        for leftover in (building_db, building_db + "-journal"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+        shutil.rmtree(building_uploads, ignore_errors=True)
+        Seed(building_db, building_uploads, settings=settings)
+        # The photos will live where the sandbox keeps its uploads.
+        db = sqlite3.connect(building_db)
+        db.execute("UPDATE member_info SET photo_path = ? || substr(photo_path, ?) WHERE photo_path LIKE ?",
+                   (upload_dir.rstrip("/"), len(building_uploads.rstrip("/")) + 1, building_uploads.rstrip("/") + "%"))
+        db.commit()
+        db.close()
+        old_uploads = upload_dir.rstrip("/") + ".old"
+        shutil.rmtree(old_uploads, ignore_errors=True)
+        if os.path.exists(upload_dir):
+            os.rename(upload_dir, old_uploads)
+        os.rename(building_uploads, upload_dir)
+        os.replace(building_db, db_path)
+        restart = os.environ.get("MEETINGHOUSE_SANDBOX_RESTART", os.path.expanduser("~/html/sandbox/index.fcgi"))
+        if os.path.exists(restart):
+            os.utime(restart)
+        shutil.rmtree(old_uploads, ignore_errors=True)
+    finally:
+        try:
+            os.remove(_LockPath(db_path))
+        except OSError:
+            pass
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--rebuild":  # started by the sandbox controls
+        Rebuild(sys.argv[2], sys.argv[3])
+        raise SystemExit(0)
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     db = sys.argv[1]
