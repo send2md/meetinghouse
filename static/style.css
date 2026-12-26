@@ -132,6 +132,13 @@ fieldset.card legend { font-weight: 600; color: var(--accent); padding: 0 0.3rem
 code { font-family: "Courier New", monospace; font-size: 0.9em; word-break: break-all; }
 .member-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; float: right; margin-left: 1rem; }
 
+.committee-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid #d8d2c8; margin-bottom: 1rem; }
+.committee-tabs a { color: #7a5a2e; padding: 0.45rem 1rem; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; text-decoration: none; }
+.committee-tabs a.active { border-color: #d8d2c8; background: #fff; font-weight: 600; margin-bottom: -1px; }
+.committee-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.committee-link { display: block; text-decoration: none; color: inherit; }
+.committee-link:hover { border-color: #7a5a2e; }
+.committee-link h2 { margin-top: 0; }
 .map-key { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.3rem 0; }
 .map-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .map-key i { width: 0.8rem; height: 0.8rem; border-radius: 50%; display: inline-block; }

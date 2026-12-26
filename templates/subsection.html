@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ subsection.value }} Committee — Meetinghouse{% endblock %}
 {% block content %}
+<nav class="committee-tabs">
+  {% for c in ("Forum", "Rules", "Jury") %}
+  <a href="{{ url_for('SubsectionView', name=c|lower) }}" class="{{ 'active' if subsection.value == c }}">{{ c }}</a>
+  {% endfor %}
+</nav>
 <h1>{{ subsection.value }} Committee
   {% if current_participant %}<a class="button" style="float:right" href="{{ url_for('NewTopic', name=subsection.value|lower) }}">New Conversation</a>{% endif %}
 </h1>
@@ -9,22 +14,6 @@
   Threshold {{ rule.voter_fraction|pct }} · Approval {{ rule.approval_fraction|pct }} ·
   <a href="{{ url_for('CurrentRules') }}">all current Rules</a>
 </p>
-{% if subsection.value == "Rules" %}
-<div class="card">
-  <h3>Stewards</h3>
-  <p>{% if current_stewards %}Serving now: {% for st in current_stewards %}{{ participant_name(st.participant_id) }}{{ ", " if not loop.last }}{% endfor %}.{% else %}No Stewards yet.{% endif %}
-    {% for e in open_steward_votes %}<strong><a href="{{ url_for('StewardVote', election_id=e.id) }}">A Steward Vote is open{% if e.phase == 'volunteering' %}: volunteers wanted{% endif %}</a></strong>.{% endfor %}
-    <a href="{{ url_for('StewardsPage') }}">Stewards and Steward Votes</a></p>
-</div>
-<div class="card">
-  <h3>The treasury</h3>
-  <p>Balance: <strong>{{ money(treasury_summary.balance) }}</strong>.
-    {% if treasury_summary.next_bill %}Next bill due: <strong>{{ treasury_summary.next_bill.description }}</strong>,
-      {{ money(treasury_summary.next_bill.owing) }}, on {{ treasury_summary.next_bill.due_date|day }}{% if treasury_summary.next_bill.overdue %} <strong>(overdue)</strong>{% endif %}.
-    {% else %}No bills waiting.{% endif %}
-    <a href="{{ url_for('Treasury') }}">Every donation and bill</a></p>
-</div>
-{% endif %}
 <div class="card">
   {% if rows %}
     <table>
@@ -51,4 +40,20 @@
     <p class="muted">No Conversations yet in the {{ subsection.value }} Committee.</p>
   {% endif %}
 </div>
+{% if subsection.value == "Rules" %}
+<div class="card">
+  <h3>Treasury</h3>
+  <p>Balance: <strong>{{ money(treasury_summary.balance) }}</strong>.
+    {% if treasury_summary.next_bill %}Next bill due: <strong>{{ treasury_summary.next_bill.description }}</strong>,
+      {{ money(treasury_summary.next_bill.owing) }}, on {{ treasury_summary.next_bill.due_date|day }}{% if treasury_summary.next_bill.overdue %} <strong>(overdue)</strong>{% endif %}.
+    {% else %}No bills waiting.{% endif %}
+    <a href="{{ url_for('Treasury') }}">Every donation and bill</a></p>
+</div>
+<div class="card">
+  <h3>Stewards</h3>
+  <p>{% if current_stewards %}Serving now: {% for st in current_stewards %}{{ participant_name(st.participant_id) }}{{ ", " if not loop.last }}{% endfor %}.{% else %}No Stewards yet.{% endif %}
+    {% for e in open_steward_votes %}<strong><a href="{{ url_for('StewardVote', election_id=e.id) }}">A Steward Vote is open{% if e.phase == 'volunteering' %}: volunteers wanted{% endif %}</a></strong>.{% endfor %}
+    <a href="{{ url_for('StewardsPage') }}">Stewards and Steward Votes</a></p>
+</div>
+{% endif %}
 {% endblock %}

@@ -18,7 +18,6 @@
     <div class="or">OR</div>
     <a class="look" href="{{ url_for('LookAround') }}">Just look around?</a>
     <a class="design-link" href="{{ url_for('FromTheFounder') }}">From the Founder</a>
-    <a class="design-link" href="{{ url_for('Tutorial') }}">How to use Meetinghouse</a>
     <a class="design-link" href="{{ url_for('Design') }}">How Meetinghouse works</a>
     <span class="design-sublinks"><a href="{{ url_for('RankedChoicePage') }}">Ranked Choice</a> · <a href="{{ url_for('DistributePointsPage') }}">Distribute the Points</a> · <a href="{{ url_for('Words') }}">Words</a></span>
     {% if not sandbox %}
@@ -28,6 +27,7 @@
     {% if sandbox and sandbox_members %}
     <div class="card" style="margin-top:2rem;">
       <h2>Try it as a pretend Member</h2>
+      <p><a href="{{ url_for('MemberMap') }}">See where the pretend Members live on the map</a>.</p>
       <p class="muted">Pick anyone below to step into their account. Nothing here is real.</p>
       {% for m in sandbox_members %}
         <form class="inline" method="post" action="{{ url_for('SandboxStepIn', username=m.username) }}">

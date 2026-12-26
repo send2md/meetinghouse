@@ -4,16 +4,18 @@
 <h1>Where Members live</h1>
 <p>Each square is an area about 5 km across, with the towns Members there gave and how many live there. Nobody's street address is stored, and names aren't shown on the map.</p>
 {% if not available %}
-  <div class="card"><p class="muted">The map isn't ready yet: the list of where postal codes are hasn't been loaded on this server.</p></div>
+  <p class="muted">Members can't be placed yet: the list of where postal codes are hasn't been loaded on this server.</p>
 {% elif not dots %}
-  <div class="card"><p class="muted">No Members to show yet.</p></div>
-{% else %}
+  <p class="muted">No Members to show yet.</p>
+{% endif %}
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <div id="member-map" class="member-map" role="img" aria-label="Map of roughly where Members live"></div>
   {% if groups|length > 1 %}
   <p class="map-key">{% for g in groups %}<span><i style="background: {{ group_colour(loop.index0) }}"></i>Group {{ g }}</span>{% endfor %}</p>
   {% endif %}
+  {% if dots %}
   <p class="muted">{{ members }} Member{{ "s" if members != 1 }}{% if unplaced %}; {{ unplaced }} couldn't be placed from their postal code and town{% endif %}. Postal code locations from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</p>
+  {% endif %}
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script>
     (function () {
@@ -45,15 +47,16 @@
         if (near) { map.removeLayer(far); close.addTo(map); } else { map.removeLayer(close); far.addTo(map); }
       }
       map.on("zoomend", Show);
-      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 });
+      if (bounds.length) { map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 }); } else { map.setView([20, 0], 2); }  // no Members yet: the whole world
       Show();
     })();
   </script>
+  {% if dots %}
   <table class="log">
     <tr><th>Towns</th>{% if groups|length > 1 %}<th>Group</th>{% endif %}<th>Members</th></tr>
     {% for d in dots|sort(attribute="count", reverse=True) %}
     <tr><td>{{ d.towns|join(", ") or "—" }}</td>{% if groups|length > 1 %}<td>{{ d.group }}</td>{% endif %}<td>{{ d.count }}</td></tr>
     {% endfor %}
   </table>
-{% endif %}
+  {% endif %}
 {% endblock %}

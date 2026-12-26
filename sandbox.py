@@ -7,7 +7,7 @@ a few Conversations in each Committee with Comments and Votes, one
 Conversation still waiting for its Question, and one already decided.
 
 The sandbox controls (/sandbox/controls on the sandbox site) can make it
-bigger: more pretend Members spread across towns in the United States, split
+bigger: more pretend Members spread across towns on up to six continents, split
 into groups by the real split rules, and more Conversations in each group.
 The last settings chosen are kept in sandbox_settings.json, next to the
 database's folder, so the nightly reset rebuilds the same size of Meeting.
@@ -212,10 +212,14 @@ def Seed(db_path, upload_dir, now=None, settings=None):
     Comment(talk, "dorothy", "It's low so that a bully can't hide behind a quiet majority. The Threshold still needs half of us to Vote.", Ago(2))
 
     # A bigger Meeting, when the sandbox controls ask for one.
-    rng = random.Random(f"{settings['members']}-{settings['groups']}-{settings['conversations']}-{settings['taking_part']}")
+    rng = random.Random(
+        f"{settings['members']}-{settings['groups']}-{settings['conversations']}-{settings['taking_part']}-{settings['continents']}"
+    )
     spots = {pid: ITHACA for pid in people.values()}
     if settings["members"] > len(people):
-        more, more_joins = _AddMembers(house, conn, upload_dir, people, settings["members"] - len(people), rng, now)
+        more, more_joins = _AddMembers(
+            house, conn, upload_dir, people, settings["members"] - len(people), rng, now, continents=settings["continents"]
+        )
         spots.update(more)
         joins += more_joins
     if settings["groups"] > 1:
@@ -249,8 +253,8 @@ def Seed(db_path, upload_dir, now=None, settings=None):
 
 # --- A bigger pretend Meeting (the sandbox controls) ----------------------------------
 
-DEFAULTS = {"members": 8, "groups": 1, "conversations": 0, "taking_part": 40}
-LIMITS = {"members": (8, 5000), "groups": (1, 100), "conversations": (0, 10), "taking_part": (0, 100)}
+DEFAULTS = {"members": 8, "groups": 1, "conversations": 0, "taking_part": 40, "continents": 1}
+LIMITS = {"members": (8, 5000), "groups": (1, 100), "conversations": (0, 10), "taking_part": (0, 100), "continents": (1, 6)}
 
 # Towns across the United States for the extra pretend Members:
 # (town, postal code, latitude, longitude, how many to put there, roughly).
@@ -297,6 +301,63 @@ TOWNS = [
     ("Worcester", "01608", 42.26, -71.80, 1), ("Northampton", "01060", 42.32, -72.63, 1), ("Burlington", "05401", 44.48, -73.21, 1),
     ("Concord", "03301", 43.21, -71.54, 1), ("Portland", "04101", 43.66, -70.26, 2), ("Bangor", "04401", 44.80, -68.77, 1),
 ]
+
+
+# Towns on the other continents: (town, country, postal code, latitude, longitude, how many, roughly).
+# The sandbox adds continents in this order; the first is always North America (TOWNS above).
+OTHER_CONTINENTS = [
+    ("Europe", [
+        ("London", "United Kingdom", "SW1A 1AA", 51.50, -0.13, 6), ("Manchester", "United Kingdom", "M1 1AE", 53.48, -2.24, 2),
+        ("Edinburgh", "United Kingdom", "EH1 1YZ", 55.95, -3.19, 2), ("Dublin", "Ireland", "D02 X285", 53.35, -6.26, 2),
+        ("Paris", "France", "75001", 48.86, 2.35, 5), ("Lyon", "France", "69001", 45.76, 4.84, 2), ("Marseille", "France", "13001", 43.30, 5.37, 2),
+        ("Berlin", "Germany", "10115", 52.52, 13.40, 4), ("Hamburg", "Germany", "20095", 53.55, 9.99, 2), ("Munich", "Germany", "80331", 48.14, 11.58, 3),
+        ("Amsterdam", "Netherlands", "1012", 52.37, 4.90, 3), ("Brussels", "Belgium", "1000", 50.85, 4.35, 2),
+        ("Madrid", "Spain", "28013", 40.42, -3.70, 4), ("Barcelona", "Spain", "08002", 41.39, 2.17, 3), ("Lisbon", "Portugal", "1100-148", 38.72, -9.14, 2),
+        ("Rome", "Italy", "00184", 41.90, 12.50, 4), ("Milan", "Italy", "20121", 45.46, 9.19, 3), ("Vienna", "Austria", "1010", 48.21, 16.37, 2),
+        ("Zurich", "Switzerland", "8001", 47.37, 8.54, 2), ("Copenhagen", "Denmark", "1050", 55.68, 12.57, 2), ("Stockholm", "Sweden", "111 20", 59.33, 18.07, 2),
+        ("Oslo", "Norway", "0150", 59.91, 10.75, 2), ("Helsinki", "Finland", "00100", 60.17, 24.94, 1), ("Warsaw", "Poland", "00-001", 52.23, 21.01, 3),
+        ("Prague", "Czechia", "110 00", 50.08, 14.42, 2), ("Budapest", "Hungary", "1051", 47.50, 19.05, 2),
+    ]),
+    ("Asia", [
+        ("Tokyo", "Japan", "100-0001", 35.68, 139.76, 6), ("Osaka", "Japan", "530-0001", 34.70, 135.50, 3), ("Sapporo", "Japan", "060-0001", 43.06, 141.35, 1),
+        ("Seoul", "South Korea", "04524", 37.57, 126.98, 4), ("Busan", "South Korea", "48058", 35.18, 129.08, 2),
+        ("Manila", "Philippines", "1000", 14.60, 120.98, 3), ("Bangkok", "Thailand", "10200", 13.75, 100.50, 3), ("Kuala Lumpur", "Malaysia", "50000", 3.14, 101.69, 2),
+        ("Mumbai", "India", "400001", 18.94, 72.83, 5), ("Delhi", "India", "110001", 28.63, 77.22, 5), ("Bengaluru", "India", "560001", 12.97, 77.59, 4),
+        ("Chennai", "India", "600001", 13.09, 80.28, 2), ("Kolkata", "India", "700001", 22.57, 88.36, 2), ("Colombo", "Sri Lanka", "00100", 6.93, 79.85, 1),
+        ("Karachi", "Pakistan", "74000", 24.86, 67.01, 2), ("Lahore", "Pakistan", "54000", 31.55, 74.34, 2), ("Istanbul", "Turkey", "34110", 41.01, 28.98, 3),
+        ("Ankara", "Turkey", "06050", 39.93, 32.86, 1), ("Jerusalem", "Israel", "9100000", 31.78, 35.22, 1),
+    ]),
+    ("South America", [
+        ("São Paulo", "Brazil", "01001-000", -23.55, -46.63, 6), ("Rio de Janeiro", "Brazil", "20010-000", -22.90, -43.18, 4),
+        ("Brasília", "Brazil", "70040-010", -15.79, -47.88, 2), ("Salvador", "Brazil", "40020-000", -12.97, -38.51, 2),
+        ("Porto Alegre", "Brazil", "90010-000", -30.03, -51.23, 2), ("Buenos Aires", "Argentina", "C1002", -34.61, -58.38, 5),
+        ("Córdoba", "Argentina", "X5000", -31.42, -64.18, 2), ("Santiago", "Chile", "8320000", -33.45, -70.66, 3),
+        ("Lima", "Peru", "15001", -12.05, -77.04, 3), ("Bogotá", "Colombia", "110111", 4.60, -74.08, 3),
+        ("Medellín", "Colombia", "050001", 6.25, -75.56, 2), ("Montevideo", "Uruguay", "11000", -34.90, -56.19, 1),
+    ]),
+    ("Africa", [
+        ("Johannesburg", "South Africa", "2001", -26.20, 28.05, 4), ("Cape Town", "South Africa", "8001", -33.92, 18.42, 3),
+        ("Durban", "South Africa", "4001", -29.86, 31.03, 2), ("Pretoria", "South Africa", "0002", -25.75, 28.19, 2),
+        ("Nairobi", "Kenya", "00100", -1.29, 36.82, 3), ("Kampala", "Uganda", "", 0.35, 32.58, 1), ("Lagos", "Nigeria", "100001", 6.45, 3.39, 4),
+        ("Accra", "Ghana", "", 5.56, -0.20, 2), ("Dakar", "Senegal", "10200", 14.69, -17.45, 1), ("Casablanca", "Morocco", "20000", 33.57, -7.59, 2),
+        ("Rabat", "Morocco", "10000", 34.02, -6.84, 1), ("Tunis", "Tunisia", "1000", 36.81, 10.18, 1), ("Cairo", "Egypt", "11511", 30.04, 31.24, 3),
+        ("Addis Ababa", "Ethiopia", "1000", 9.03, 38.74, 2), ("Dar es Salaam", "Tanzania", "11101", -6.79, 39.21, 2),
+    ]),
+    ("Oceania", [
+        ("Sydney", "Australia", "2000", -33.87, 151.21, 5), ("Melbourne", "Australia", "3000", -37.81, 144.96, 5),
+        ("Brisbane", "Australia", "4000", -27.47, 153.03, 3), ("Perth", "Australia", "6000", -31.95, 115.86, 2),
+        ("Adelaide", "Australia", "5000", -34.93, 138.60, 2), ("Hobart", "Australia", "7000", -42.88, 147.33, 1),
+        ("Auckland", "New Zealand", "1010", -36.85, 174.76, 3), ("Wellington", "New Zealand", "6011", -41.29, 174.78, 2),
+        ("Christchurch", "New Zealand", "8011", -43.53, 172.64, 1), ("Suva", "Fiji", "", -18.14, 178.44, 1),
+    ]),
+]
+CONTINENT_NAMES = ["North America"] + [name for name, _ in OTHER_CONTINENTS]
+
+
+def _Places(continents):
+    """The towns of the first `continents` continents, by continent: [[(town, country, code, lat, lon, weight)]]."""
+    places = [[(t, "United States", z, la, lo, w) for t, z, la, lo, w in TOWNS]]
+    return places + [towns for _, towns in OTHER_CONTINENTS[: continents - 1]]
 
 FIRST_NAMES = """Abigail Adam Ada Alice Amir Ana Andre Anika Ben Beatriz Caleb Carmen Chloe Daniel Diego Eleanor Eli Elena
 Emma Esther Ezra Fatima Felix Frances George Gloria Hana Henry Isaac Iris Isabel Jack James Jasmine Joan John Jonah Julia
@@ -373,14 +434,16 @@ def SaveSettings(db_path, settings):
 ITHACA = (42.44, -76.50)
 
 
-def _AddMembers(house, conn, upload_dir, people, count, rng, now):
-    """`count` more pretend Members, spread across TOWNS. Returns {participant id: (lat, lon)}."""
+def _AddMembers(house, conn, upload_dir, people, count, rng, now, continents=1):
+    """`count` more pretend Members, spread evenly across the first `continents`
+    continents, and across each one's towns. Returns {participant id: (lat, lon)}."""
     spots = {}
     used = set(people)
-    weights = [t[4] for t in TOWNS]
+    places = _Places(continents)
     joins = []
     for n in range(count):
-        town, zip_code, lat, lon, _ = rng.choices(TOWNS, weights)[0]
+        towns = places[n % len(places)]
+        town, country, zip_code, lat, lon, _ = rng.choices(towns, [t[5] for t in towns])[0]
         first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
         username = f"{first}.{last}".lower()
         k = 2
@@ -401,8 +464,8 @@ def _AddMembers(house, conn, upload_dir, people, count, rng, now):
         with open(photo, "wb") as f:
             f.write(_Photo((rng.randint(70, 210), rng.randint(70, 190), rng.randint(70, 200)), size=64))
         security.UpdateMember(
-            conn, person.id, email=f"{username}@example.com", town=town, zip=zip_code, country="United States", photo_path=photo,
-            verified_at=joined, verified_country="United States", verified_ref="sandbox",
+            conn, person.id, email=f"{username}@example.com", town=town, zip=zip_code, country=country, photo_path=photo,
+            verified_at=joined, verified_country=country, verified_ref="sandbox",
         )
         people[username] = person.id
         spots[person.id] = (lat, lon)

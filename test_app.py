@@ -116,8 +116,11 @@ def test_front_page_is_the_dashboard_once_logged_in(client):
     test_client, _ = client
     Register(test_client, "janedoe")
     resp = test_client.get("/")
-    assert b"Forum Committee" in resp.data
     assert b"haven't finished joining" in resp.data
+    page = resp.data.decode()
+    for name in ("forum", "rules", "jury"):  # one link to each Committee's own page
+        assert f'href="/subsection/{name}"' in page
+    assert "Open Conversations" not in page
 
 
 def test_previously_collected_thumbprints_and_maiden_names_are_erased(client):
@@ -249,21 +252,17 @@ def test_design_page_is_public_and_linked_from_the_front_page(client):
     assert "Yes-Abstain-No: Vote at once, then two checks" in text
 
 
-def test_tutorial_is_public_and_linked_from_the_front_page(client):
+def test_there_is_no_how_to_use_page(client):
     test_client, _ = client
-    assert 'href="/tutorial"' in test_client.get("/").data.decode()
-    page = test_client.get("/tutorial")
-    assert page.status_code == 200
-    text = page.data.decode()
-    assert "How to use Meetinghouse" in text and "tutorial/votes.png" in text
-    assert test_client.get("/static/tutorial/votes.png").status_code == 200
+    assert "How to use Meetinghouse" not in test_client.get("/").data.decode()
+    assert test_client.get("/tutorial").status_code == 404
 
 
 def test_always_the_welcome_page_never_a_plain_log_in(client):
     test_client, _ = client
     for url in ("/", "/", "/login"):
         page = test_client.get(url).data.decode()
-        assert "Just look around?" in page and "How to use Meetinghouse" in page and "How Meetinghouse works" in page
+        assert "Just look around?" in page and "How Meetinghouse works" in page
     page = test_client.post("/login", data={"username": ""}).data.decode()
     assert "Just look around?" in page
 
@@ -330,8 +329,9 @@ def test_sandbox_settings_stay_within_their_limits():
     import sandbox
 
     assert sandbox.CleanSettings({"members": "999999", "groups": "500", "conversations": "-3", "taking_part": "x"}) == {
-        "members": 5000, "groups": 100, "conversations": 0, "taking_part": 40,
+        "members": 5000, "groups": 100, "conversations": 0, "taking_part": 40, "continents": 1,
     }
+    assert sandbox.CleanSettings({"continents": "9"})["continents"] == 6
     assert sandbox.CleanSettings({"members": 40, "groups": 40})["groups"] == 4  # at most one group per 10 Members
     assert sandbox.CleanSettings(None) == sandbox.DEFAULTS
 
@@ -352,3 +352,29 @@ def test_the_sandbox_is_marked_sandbox_and_the_real_site_is_not(client, monkeypa
     assert 'class="sandbox-mark"' not in test_client.get("/login").data.decode()
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
     assert '<div class="sandbox-mark" aria-hidden="true"><span>sandbox</span></div>' in test_client.get("/login").data.decode()
+
+
+def test_the_rules_page_shows_conversations_then_treasury_then_stewards(client):
+    test_client, _ = client
+    page = test_client.get("/subsection/rules").data.decode()
+    assert page.index("No Conversations yet") < page.index("<h3>Treasury</h3>") < page.index("<h3>Stewards</h3>")
+    assert 'class="committee-tabs"' in page and 'href="/subsection/jury"' in page
+def test_sandbox_members_can_live_on_six_continents(tmp_path):
+    import collections
+
+    import persistence
+    import sandbox
+    import security
+
+    sandbox.Seed(str(tmp_path / "s.db"), str(tmp_path / "u"), settings={"members": 608, "groups": 12, "continents": 6})
+    conn = persistence.Connect(str(tmp_path / "s.db"))
+    house = persistence.LoadHouse(conn)
+    countries = collections.Counter(security.GetMember(conn, pid)["country"] for pid in house.participants)
+    continent_of = {country: name for name, towns in sandbox.OTHER_CONTINENTS for _, country, *_ in towns}
+    continent_of["United States"] = "North America"
+    by_continent = collections.Counter()
+    for country, count in countries.items():
+        by_continent[continent_of[country]] += count
+    assert set(by_continent) == set(sandbox.CONTINENT_NAMES)
+    assert all(90 <= by_continent[c] <= 110 for c in sandbox.CONTINENT_NAMES if c != "North America")  # shared out evenly
+    assert len({house.GroupOf(pid) for pid in house.participants}) == 12

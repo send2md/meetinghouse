@@ -41,27 +41,14 @@
     so that only you can log in.</p>
 </div>
 {% endif %}
-<h1>Open Conversations</h1>
+<h1>Committees</h1>
+<div class="committee-links">
 {% for subsection, items in open_by_subsection.items() %}
-  <div class="card">
-    <h2>{{ subsection.value }} Committee {% if not guest %}<a class="button secondary" style="float:right" href="{{ url_for('NewTopic', name=subsection.value|lower) }}">New Conversation</a>{% endif %}</h2>
-    {% if items %}
-      <table>
-        <tr><th>Conversation</th><th>Age</th><th>Contacters</th><th>Yes</th>{% if subsection.value == "Forum" %}<th>Abstain</th>{% endif %}<th>No</th></tr>
-        {% for item in items %}
-        <tr>
-          <td><a href="{{ url_for('TopicDetail', topic_id=item.topic.id) }}">{{ item.topic.title }}</a> {% if item.topic.IsBallot() %}<span class="muted">({{ 'Ranked Choice' if item.topic.vote_kind == 'ranked' else 'Distribute the Points' }}: see the Conversation)</span>{% endif %}</td>
-          <td>{{ item.age|humanage }}</td>
-          <td>{{ item.contactors }}</td>
-          <td>{{ item.counts[VoteChoice.YES] if item.counts else '—' }}</td>
-          {% if subsection.value == "Forum" %}<td>{{ item.counts[VoteChoice.ABSTAIN] if item.counts else '—' }}</td>{% endif %}
-          <td>{{ item.counts[VoteChoice.NO] if item.counts else '—' }}</td>
-        </tr>
-        {% endfor %}
-      </table>
-    {% else %}
-      <p class="muted">No open Conversations.</p>
-    {% endif %}
-  </div>
+  <a class="card committee-link" href="{{ url_for('SubsectionView', name=subsection.value|lower) }}">
+    <h2>{{ subsection.value }}</h2>
+    <p>{{ items|length }} open Conversation{{ '' if items|length == 1 else 's' }}</p>
+    {% if items %}<p class="muted">Newest: {{ (items|last).topic.title }}</p>{% endif %}
+  </a>
 {% endfor %}
+</div>
 {% endblock %}
