@@ -18,7 +18,10 @@
   <h2>Rebuild</h2>
   <p><label>Members
     <input type="number" name="members" value="{{ settings.members }}" min="{{ limits.members[0] }}" max="{{ limits.members[1] }}" required></label>
-    <span class="muted">{{ limits.members[0] }} to {{ limits.members[1] }}. The first eight live in and around Ithaca, New York; the rest are spread across towns in the United States.</span></p>
+    <span class="muted">{{ limits.members[0] }} to {{ limits.members[1] }}. The first eight live in and around Ithaca, New York; the rest are spread across the towns of the continents chosen below.</span></p>
+  <p><label>Continents
+    <input type="number" name="continents" value="{{ settings.continents }}" min="{{ limits.continents[0] }}" max="{{ limits.continents[1] }}" required></label>
+    <span class="muted">How many continents the extra Members live on, added in this order: {{ continent_names|join(", ") }}. They're shared out evenly between the continents.</span></p>
   <p><label>Groups
     <input type="number" name="groups" value="{{ settings.groups }}" min="{{ limits.groups[0] }}" max="{{ limits.groups[1] }}" required></label>
     <span class="muted">Up to {{ limits.groups[1] }}, and at most one for every 10 Members. Groups are made by the real split rules, so some may not split.</span></p>
