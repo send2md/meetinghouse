@@ -658,6 +658,11 @@ def Rebuild(db_path, upload_dir):
         if os.path.exists(restart):
             os.utime(restart)
         shutil.rmtree(old_uploads, ignore_errors=True)
+    except Exception as exc:
+        import errors
+
+        errors.Record("sandbox rebuild", exc=exc)
+        raise
     finally:
         try:
             os.remove(_LockPath(db_path))

@@ -49,6 +49,12 @@ os.environ["MEETINGHOUSE_SMTP_USER"] = ""
 os.environ["MEETINGHOUSE_SMTP_PASSWORD"] = ""
 os.environ["MEETINGHOUSE_MAIL_FROM"] = "Meetinghouse <hello@meetinghouse.ai>"
 
+# --- Error reports (see errors.py) ---------------------------------------------
+# Who gets an email when something goes wrong on the server (several: separate
+# with commas). Needs MEETINGHOUSE_MAIL = "smtp" above. Put the same line in the
+# sandbox's config.py too, so sandbox errors reach you as well.
+os.environ["MEETINGHOUSE_ERROR_EMAIL"] = ""
+
 # --- Replying to the Stewards' list by email (see steward_mail.py) -------------
 # A mailbox of its own, which must accept "plus" addresses (stewards+anything@...).
 # Leave MEETINGHOUSE_LIST_ADDRESS empty and Stewards write to the list on the site only.
