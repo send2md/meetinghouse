@@ -51,7 +51,8 @@ def test_rough_spot_hides_the_exact_place():
 def test_map_page_shows_towns_and_counts_but_no_names(client):
     test_client, app_module = client
     page = test_client.get("/map").data.decode()
-    assert "isn't ready yet" in page
+    assert "can't be placed yet" in page and 'id="member-map"' in page  # an empty map of the world
+    assert "map.setView([20, 0], 2)" in page
     geo.Build(os.path.dirname(app_module.GEO_PATH), _Zip(), COUNTRIES)
     Join(test_client, app_module, "janedoe", "Jane Doe")  # testkit registers Jane in Ithaca, 14850
     test_client.get("/logout")
