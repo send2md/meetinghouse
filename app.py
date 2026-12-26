@@ -547,6 +547,7 @@ def SandboxControls():
         "sandbox_controls.html",
         settings=sandbox.LoadSettings(DB_PATH),
         limits=sandbox.LIMITS,
+        continent_names=sandbox.CONTINENT_NAMES,
         members=len(house.participants),
         group_sizes=sorted(sizes.items()),
         conversations=len(house.topics),

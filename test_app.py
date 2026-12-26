@@ -330,8 +330,9 @@ def test_sandbox_settings_stay_within_their_limits():
     import sandbox
 
     assert sandbox.CleanSettings({"members": "999999", "groups": "500", "conversations": "-3", "taking_part": "x"}) == {
-        "members": 5000, "groups": 100, "conversations": 0, "taking_part": 40,
+        "members": 5000, "groups": 100, "conversations": 0, "taking_part": 40, "continents": 1,
     }
+    assert sandbox.CleanSettings({"continents": "9"})["continents"] == 6
     assert sandbox.CleanSettings({"members": 40, "groups": 40})["groups"] == 4  # at most one group per 10 Members
     assert sandbox.CleanSettings(None) == sandbox.DEFAULTS
 
@@ -352,3 +353,24 @@ def test_the_sandbox_is_marked_sandbox_and_the_real_site_is_not(client, monkeypa
     assert 'class="sandbox-mark"' not in test_client.get("/login").data.decode()
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
     assert '<div class="sandbox-mark" aria-hidden="true"><span>sandbox</span></div>' in test_client.get("/login").data.decode()
+
+
+def test_sandbox_members_can_live_on_six_continents(tmp_path):
+    import collections
+
+    import persistence
+    import sandbox
+    import security
+
+    sandbox.Seed(str(tmp_path / "s.db"), str(tmp_path / "u"), settings={"members": 608, "groups": 12, "continents": 6})
+    conn = persistence.Connect(str(tmp_path / "s.db"))
+    house = persistence.LoadHouse(conn)
+    countries = collections.Counter(security.GetMember(conn, pid)["country"] for pid in house.participants)
+    continent_of = {country: name for name, towns in sandbox.OTHER_CONTINENTS for _, country, *_ in towns}
+    continent_of["United States"] = "North America"
+    by_continent = collections.Counter()
+    for country, count in countries.items():
+        by_continent[continent_of[country]] += count
+    assert set(by_continent) == set(sandbox.CONTINENT_NAMES)
+    assert all(90 <= by_continent[c] <= 110 for c in sandbox.CONTINENT_NAMES if c != "North America")  # shared out evenly
+    assert len({house.GroupOf(pid) for pid in house.participants}) == 12
