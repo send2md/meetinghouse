@@ -321,7 +321,7 @@ def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, 
         "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}, follow_redirects=True
     )
     assert b"Rebuilding the pretend Meeting" in resp.data
-    assert os.stat(restart).st_mtime > 1  # the web server is told to start fresh copies
+    assert os.stat(restart).st_mtime == 1  # no restart: running copies read the new database themselves
     assert b"300 pretend Members" in resp.data  # this copy noticed the new database and read it
     for path in ("/groups", "/stewards", "/treasury", "/map", "/look", "/subsection/rules"):
         assert test_client.get(path).status_code == 200, path  # every table is there in the new database

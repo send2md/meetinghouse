@@ -628,8 +628,8 @@ def StartRebuild(db_path, upload_dir, settings, run=None):
 
 def Rebuild(db_path, upload_dir):
     """Build a fresh pretend Meeting beside the one in use, then swap it in.
-    The sandbox keeps working on the old one until the swap; then the web
-    server is told to start fresh copies, which read the new one."""
+    The sandbox keeps working on the old one until the swap; then each copy
+    of it reads the new one on its next page."""
     import shutil
     import sqlite3
 
@@ -654,9 +654,9 @@ def Rebuild(db_path, upload_dir):
             os.rename(upload_dir, old_uploads)
         os.rename(building_uploads, upload_dir)
         os.replace(building_db, db_path)
-        restart = os.environ.get("MEETINGHOUSE_SANDBOX_RESTART", os.path.expanduser("~/html/sandbox/index.fcgi"))
-        if os.path.exists(restart):
-            os.utime(restart)
+        # No restart: each running copy of the sandbox sees the new database
+        # file on its next page and reads it (app.ReloadIfSandboxReplaced).
+        # Restarting them mid-page showed visitors an error.
         shutil.rmtree(old_uploads, ignore_errors=True)
     except Exception as exc:
         import errors
