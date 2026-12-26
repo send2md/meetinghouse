@@ -321,8 +321,10 @@ def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, 
         "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}, follow_redirects=True
     )
     assert b"Rebuilding the pretend Meeting" in resp.data
-    assert os.stat(restart).st_mtime > 1  # the web server is told to start fresh copies
+    assert os.stat(restart).st_mtime == 1  # no restart: running copies read the new database themselves
     assert b"300 pretend Members" in resp.data  # this copy noticed the new database and read it
+    for path in ("/groups", "/stewards", "/treasury", "/map", "/look", "/subsection/rules"):
+        assert test_client.get(path).status_code == 200, path  # every table is there in the new database
     house = app_module.house
     photo = test_client.get(f"/photo/{sorted(house.participants)[-1]}")
     assert photo.status_code == 200  # photos moved to where the sandbox keeps uploads
@@ -398,3 +400,43 @@ def test_sandbox_members_can_live_on_six_continents(tmp_path):
     assert set(by_continent) == set(sandbox.CONTINENT_NAMES)
     assert all(90 <= by_continent[c] <= 110 for c in sandbox.CONTINENT_NAMES if c != "North America")  # shared out evenly
     assert len({house.GroupOf(pid) for pid in house.participants}) == 12
+
+
+def test_a_page_that_fails_is_reported_by_email_and_in_the_log(client, monkeypatch, tmp_path):
+    import mailer
+
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_EMAIL", "founder@example.org")
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_LOG", str(tmp_path / "errors.log"))
+    monkeypatch.setitem(app_module.app.config, "PROPAGATE_EXCEPTIONS", False)
+
+    def Broken():
+        raise KeyError("no-such-thing")
+
+    monkeypatch.setitem(app_module.app.view_functions, "Words", Broken)
+    del mailer.OUTBOX[:]
+    page = test_client.get("/words?code=123456")
+    assert page.status_code == 500 and b"It has been reported" in page.data
+    sent = [m for m in mailer.OUTBOX if m["to"] == "founder@example.org"]
+    assert len(sent) == 1 and "KeyError" in sent[0]["subject"]
+    assert "GET /words" in sent[0]["body"] and "Broken" in sent[0]["body"]
+    assert "123456" not in sent[0]["body"]  # never the query string, form or cookies
+    logged = (tmp_path / "errors.log").read_text()
+    assert "KeyError" in logged and "GET /words" in logged
+
+    test_client.get("/words")  # the same error again within the hour: logged, not emailed again
+    assert len([m for m in mailer.OUTBOX if m["to"] == "founder@example.org"]) == 1
+    assert (tmp_path / "errors.log").read_text().count("KeyError: 'no-such-thing'") >= 2
+
+
+def test_errors_that_escape_flask_still_get_a_page_and_a_report(client, monkeypatch, tmp_path):
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_LOG", str(tmp_path / "errors.log"))
+
+    def Explode(environ, start_response):
+        raise RuntimeError("outside Flask")
+
+    monkeypatch.setattr(app_module.app.wsgi_app, "wrapped", Explode)
+    page = test_client.get("/look")
+    assert page.status_code == 500 and b"It has been reported" in page.data
+    assert "RuntimeError: outside Flask" in (tmp_path / "errors.log").read_text()

@@ -36,6 +36,7 @@ from webauthn.helpers.structs import (
 from werkzeug.security import check_password_hash
 
 import downloads
+import errors
 import facecheck
 import geo
 import groups
@@ -96,10 +97,15 @@ def Now():
     return meetinghouse.UtcNow()
 
 
-security.InitSchema(conn)
-stewards.InitSchema(conn)
-groups.InitSchema(conn)
-treasury.InitSchema(conn)
+def _PrepareDatabase(db):
+    """Every table the site's modules keep, made if missing."""
+    security.InitSchema(db)
+    stewards.InitSchema(db)
+    groups.InitSchema(db)
+    treasury.InitSchema(db)
+
+
+_PrepareDatabase(conn)
 security.EnsureStatusRows(conn, house, Now())
 persistence.ForgetRetiredProfileFields(conn)
 
@@ -246,6 +252,7 @@ def ReloadIfSandboxReplaced():
         with LOCK:
             _db_identity["id"] = current
             conn = persistence.Connect(DB_PATH)
+            _PrepareDatabase(conn)
             house = persistence.LoadHouse(conn)
 
 
@@ -2719,6 +2726,47 @@ def AdminLogout():
     session.pop("is_admin", None)
     return redirect(url_for("AdminLogin"))
 
+
+
+# --- Error reports (errors.py) --------------------------------------------------
+
+from flask import got_request_exception  # noqa: E402
+
+
+def _ReportPageError(sender, exception, **extra):
+    errors.Record("page", exc=exception, method=request.method, path=request.path)
+
+
+got_request_exception.connect(_ReportPageError, app)
+
+
+@app.errorhandler(500)
+def ServerError(error):
+    words = "Something went wrong on our side. It has been reported, so it can be fixed. Please try again in a minute."
+    try:
+        return render_template("message.html", title="Something went wrong", text=words), 500
+    except Exception:  # the page itself may be what's broken
+        return f"<!doctype html><title>Something went wrong</title><h1>Something went wrong</h1><p>{words}</p>", 500
+
+
+class _CatchEverything:
+    """Anything that escapes Flask's own handling still gets reported, and the
+    visitor sees a plain page instead of the web server's bare error."""
+
+    def __init__(self, wrapped):
+        self.wrapped = wrapped
+
+    def __call__(self, environ, start_response):
+        try:
+            return self.wrapped(environ, start_response)
+        except Exception as exc:  # noqa: BLE001
+            errors.Record("web server", exc=exc, method=environ.get("REQUEST_METHOD", ""), path=environ.get("PATH_INFO", ""))
+            start_response("500 Internal Server Error", [("Content-Type", "text/html; charset=utf-8")])
+            return [b"<!doctype html><title>Something went wrong</title><h1>Something went wrong</h1>"
+                    b"<p>It has been reported, so it can be fixed. Please try again in a minute.</p>"]
+
+
+app.wsgi_app = _CatchEverything(app.wsgi_app)
 
 if __name__ == "__main__":
     if ADMIN_PASSWORD == "admin":
