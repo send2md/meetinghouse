@@ -34,6 +34,10 @@ There is no lint/format tool configured in this repo.
 
 Deploying to the live site (`meetinghouse.ai`) is `bash deploy_local/deploy.sh` — not tracked in git (`deploy_local/` is gitignored, since it holds real secrets in `config.py`). It rsyncs to a `meetinghouse-check` staging copy on the server, runs the full test suite there, and only rsyncs into the live web root if every test passes; otherwise it aborts and the live site is untouched. After a deploy, run `python3 site_check.py` to check both sites as a visitor would.
 
+## Drawings
+
+`static/art/` keeps drawings for the site, described in its README (Charlie's high striker and the Yes/Abstain/No tower among them). Look there before asking the user for a picture again.
+
 ## Architecture
 
 **The engine is deliberately pure.** `meetinghouse.py` is an in-memory domain model with no clock, disk, or network access of its own — every action takes an explicit `now` argument. This is what makes the engine's own tests deterministic. Everything the engine doesn't do (wall-clock time, HTTP, sessions, SQLite) is `app.py`'s job: it holds the one in-process `house` object, feeds it real time and real requests, and calls into `persistence.py` after each mutation to snapshot the changed Participant/Topic to SQLite. `persistence.py` can also rebuild an equivalent in-memory `Meetinghouse` from those snapshots on startup.
