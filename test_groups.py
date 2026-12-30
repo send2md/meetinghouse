@@ -233,3 +233,58 @@ def test_circles_that_cannot_be_split_evenly_are_cut_until_they_can():
     circles = groups.Circles(spots)
     assert len(circles) > 3 and sum(len(c["members"]) for c in circles) == 100
     assert groups.SoftwareWays(circles)
+
+
+def test_new_groups_get_animals_from_where_they_live_never_used_twice(tmp_path):
+    import animals
+
+    assert animals.Region(42.44, -76.50) == "northeast"  # Ithaca
+    assert animals.Region(-33.87, 151.21) == "australia"  # Sydney
+    assert animals.Region(35.68, 139.76) == "east_asia"  # Tokyo
+    assert animals.Region(-1.29, 36.82) == "east_africa"  # Nairobi
+    first = animals.Pick("AB", -33.87, 151.21, set())
+    assert first in animals.ANIMALS["australia"]
+    assert animals.Pick("AB", -33.87, 151.21, {first}) != first
+
+    house, conn, spots, t0 = _House(tmp_path)
+    circles = groups.Circles(spots)
+    assert len(circles) >= 2
+    half_of = {i: ("AA" if i == 0 else "AB") for i in range(len(circles))}
+    groups.NameHalves(conn, circles, half_of, t0)
+    names = persistence.GroupNames(conn)
+    assert set(names) == {"AA", "AB"} and names["AA"] != names["AB"]
+    # A later group never gets an animal another group has had, even a replaced one.
+    persistence.LogEvent(conn, {"kind": "group_named", "at": t0, "group": "AA", "name": "Narwhals", "by": "vote"})
+    old = names["AA"]
+    assert old in persistence.UsedGroupNames(conn)
+    for _ in range(12):
+        assert animals.Pick("ABA", 42.44, -76.50, persistence.UsedGroupNames(conn)) != old
+    # A second group Voting for a name already taken doesn't get it.
+    persistence.LogEvent(conn, {"kind": "group_named", "at": t0, "group": "AB", "name": "Narwhals", "by": "vote"})
+    assert persistence.GroupNames(conn)["AB"] == names["AB"]
+    try:
+        animals.CheckName("narwhals", persistence.UsedGroupNames(conn))
+        assert False
+    except ValueError as exc:
+        assert "already taken" in str(exc)
+
+
+def test_a_group_renames_itself_by_a_vote_of_its_own_members(tmp_path):
+    from meetinghouse import NotInGroup, Subsection
+
+    house, conn, spots, t0 = _House(tmp_path)
+    members = sorted(spots)
+    for pid in members[: len(members) // 2]:
+        house.member_groups[pid] = "AA"
+    for pid in members[len(members) // 2:]:
+        house.member_groups[pid] = "AB"
+    topic = house.CreateTopic(members[0], Subsection.RULES, None, t0, decision={"kind": "group_name", "group": "AA", "name": "Snowy Owls"})
+    assert topic.group == "AA" and topic.title == "Call Group AA the Snowy Owls"
+    try:
+        house.CreateTopic(members[-1], Subsection.RULES, None, t0, decision={"kind": "group_name", "group": "AA", "name": "Loons"})
+        assert False
+    except NotInGroup:
+        pass
+    house._ApplyRuleChange(topic, t0)
+    entry = [e for e in house.event_log if e["kind"] == "group_named"][-1]
+    assert entry["group"] == "AA" and entry["name"] == "Snowy Owls" and entry["by"] == "vote"

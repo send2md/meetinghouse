@@ -189,6 +189,20 @@ def FormatDateTime(value):
     return "" if value is None else value.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _GroupNames():
+    """Each group's animal name, read once per page."""
+    if "group_names" not in g:
+        g.group_names = persistence.GroupNames(conn)
+    return g.group_names
+
+
+@app.template_filter("gname")
+def GroupNameFilter(group):
+    """' · Puffins' after a group's letters, or nothing."""
+    name = _GroupNames().get(group)
+    return f" · {name}" if name else ""
+
+
 GROUP_COLOURS = ["#7a5a2e", "#2f6f9f", "#b5452f", "#3f8a4f", "#8a4fa0", "#c08a1e", "#1f8a8a", "#a03a6a", "#5a6a2e", "#4a4a8a"]
 
 
@@ -218,6 +232,7 @@ def InjectHelpers():
         "house_group": house.GroupOf,
         "sandbox": _Sandbox(),
         "sandbox_members": _SandboxMembers() if _Sandbox() else [],
+        "group_names": _GroupNames(),
         "group_colours": GROUP_COLOURS,
         "group_colour": lambda i: GROUP_COLOURS[i % len(GROUP_COLOURS)],
         "sandbox_url": os.environ.get("MEETINGHOUSE_SANDBOX_URL", "https://sandbox.meetinghouse.ai/"),
@@ -1952,8 +1967,12 @@ def _MapDots(now):
     locator = _Locator()
     squares = {}
     unplaced = 0
+    _MapDots.not_joined = 0
     for participant in house.participants.values():
-        if participant.HasLeft() or participant.IsDismissed(now) or not security.IsActivated(conn, participant.id):
+        if participant.HasLeft() or participant.IsDismissed(now):
+            continue
+        if not security.IsActivated(conn, participant.id):
+            _MapDots.not_joined += 1
             continue
         member = security.GetMember(conn, participant.id)
         if member is None:
@@ -1985,6 +2004,7 @@ def MemberMap():
     groups = sorted({d["group"] for d in dots})
     return render_template(
         "map.html", dots=dots, unplaced=unplaced, available=available, groups=groups,
+        not_joined=getattr(_MapDots, "not_joined", 0) if available else 0,
         members=sum(d["count"] for d in dots) + unplaced,
     )
 
@@ -2193,6 +2213,7 @@ def GroupsPage():
             "can_propose": g.participant is not None and groups.CanProposeSplit(house, conn, name, g.participant.id, now) is None,
             "why_not": groups.CanProposeSplit(house, conn, name, g.participant.id, now) if g.participant else None,
             "mine": g.participant is not None and house.InGroup(g.participant.id, name),
+            "animal": _GroupNames().get(name),
         })
     return render_template(
         "groups.html",
@@ -2224,6 +2245,34 @@ def ProposeSplit(name):
             FlushNewEvents(prev_len)
             groups.StartDeciding(house, conn, topic, now, _SpotOf)
     except MeetinghouseError as exc:
+        flash(str(exc))
+        return redirect(url_for("GroupsPage"))
+    return redirect(url_for("TopicDetail", topic_id=topic.id))
+
+
+@app.route("/groups/<name>/rename", methods=["POST"])
+def ProposeGroupName(name):
+    """A Member proposes a new animal name for their group: a Rules Vote of that group's Members."""
+    import animals
+
+    guard = RequireLogin()
+    if guard:
+        return guard
+    now = Now()
+    own = _GroupNames().get(name)
+    others = [n for n in persistence.UsedGroupNames(conn) if n != own]
+    try:
+        new = animals.CheckName(request.form.get("animal", ""), others)
+        with LOCK:
+            prev_len = len(house.event_log)
+            topic = house.CreateTopic(
+                g.participant.id, Subsection.RULES, None, now,
+                description=request.form.get("description", "").strip() or None,
+                decision={"kind": "group_name", "group": name, "name": new},
+            )
+            persistence.SaveTopic(conn, topic)
+            FlushNewEvents(prev_len)
+    except (ValueError, MeetinghouseError) as exc:
         flash(str(exc))
         return redirect(url_for("GroupsPage"))
     return redirect(url_for("TopicDetail", topic_id=topic.id))
@@ -2388,6 +2437,11 @@ def _DescribeLogEntry(entry, now):
         text = f"The Rules Committee added {d.get('company')} to the approved ID-check companies"
     elif kind == "id_company_removed":
         text = f"The Rules Committee removed {d.get('company')} from the approved ID-check companies"
+    elif kind == "group_named":
+        if d.get("by") == "vote":
+            text = f"Group {d.get('group')}'s Members Voted to call it the {d.get('name')}"
+        else:
+            text = f"The new Group {d.get('group')} was named the {d.get('name')}, after an animal from where its Members live"
     elif kind == "fiscal_host_changed":
         text = f"The Rules Committee chose {d.get('name')} as the Fiscal Host"
     elif kind == "participant_dismissed":

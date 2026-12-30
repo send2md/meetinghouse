@@ -6,12 +6,12 @@
 {% if not available %}
   <p class="muted">Members can't be placed yet: the list of where postal codes are hasn't been loaded on this server.</p>
 {% elif not dots %}
-  <p class="muted">No Members to show yet.</p>
+  <p class="muted">No Members to show yet.{% if not_joined %} {{ not_joined }} {{ 'person has' if not_joined == 1 else 'people have' }} started joining but not finished, so {{ 'isn\'t' if not_joined == 1 else 'aren\'t' }} shown.{% endif %}{% if unplaced %} {{ unplaced }} Member{{ '' if unplaced == 1 else 's' }} gave a town or postal code the map couldn't find.{% endif %}</p>
 {% endif %}
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <div id="member-map" class="member-map" role="img" aria-label="Map of roughly where Members live"></div>
   {% if groups|length > 1 %}
-  <p class="map-key">{% for g in groups %}<span><i style="background: {{ group_colour(loop.index0) }}"></i>Group {{ g }}</span>{% endfor %}</p>
+  <p class="map-key">{% for g in groups %}<span><i style="background: {{ group_colour(loop.index0) }}"></i>Group {{ g }}{{ g|gname }}</span>{% endfor %}</p>
   {% endif %}
   {% if dots %}
   <p class="muted">{{ members }} Member{{ "s" if members != 1 }}{% if unplaced %}; {{ unplaced }} couldn't be placed from their postal code and town{% endif %}. Postal code locations from <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</p>

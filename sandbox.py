@@ -546,6 +546,8 @@ def _MakeGroups(house, conn, spots, wanted, rng, now):
         conn.commit()
         persistence.LogEvent(conn, {"kind": "split_map_frozen", "at": when, "group": group, "topic_id": topic.id, "members": len(members[group])})
         persistence.LogEvent(conn, {"kind": "group_split", "at": closed, "split_id": split_id, "group": group, "sizes": sizes})
+        half_of = {i: group + ("A" if (i in first) == (0 in first) else "B") for i in range(len(circles))}
+        groups.NameHalves(conn, circles, half_of, closed)
         made.append(group)
     return made
 

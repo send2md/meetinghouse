@@ -839,6 +839,24 @@ def ApprovedCompanies(conn, founding):
     return approved
 
 
+def GroupNames(conn):
+    """Each group's animal name: {"AA": "Moose", ...}, from the public log: the
+    software's choice when the group was made, then any Rules Vote renaming it."""
+    names, used = {}, {}
+    for entry in sorted(LogEntriesOfKind(conn, "group_named"), key=lambda e: e["seq"]):
+        group, name = entry["data"].get("group"), entry["data"].get("name")
+        if not name or used.get(name.lower(), group) != group:
+            continue  # an animal another group has had is never used again
+        used[name.lower()] = group
+        names[group] = name
+    return names
+
+
+def UsedGroupNames(conn):
+    """Every animal any group has ever been called, current or not."""
+    return {e["data"].get("name") for e in LogEntriesOfKind(conn, "group_named") if e["data"].get("name")}
+
+
 def FiscalHost(conn):
     """The Fiscal Host the latest passed Rules Vote chose: {"name", "url", "at"}, or None."""
     entries = LogEntriesOfKind(conn, "fiscal_host_changed")

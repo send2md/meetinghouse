@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Splitting Group {{ split.group_name }} — Meetinghouse{% endblock %}
+{% block title %}Splitting Group {{ split.group_name }}{{ split.group_name|gname }} — Meetinghouse{% endblock %}
 {% block content %}
-<h1>Splitting Group {{ split.group_name }}</h1>
+<h1>Splitting Group {{ split.group_name }}{{ split.group_name|gname }}</h1>
 <p class="muted">Map frozen {{ split.frozen_at|day }} with {{ split.spots|length }} Members placed · <a href="{{ url_for('GroupsPage') }}">all groups</a>
   {% if topic %} · <a href="{{ url_for('TopicDetail', topic_id=topic.id) }}">the Conversation that decided it</a>{% endif %}</p>
 
 <div class="card question">
   {% if split.phase == 'deciding' %}
     <h2>Deciding whether to split</h2>
-    <p>The Members of Group {{ split.group_name }} are Voting in <a href="{{ url_for('TopicDetail', topic_id=split.topic_id) }}">the Conversation</a>.
+    <p>The Members of Group {{ split.group_name }}{{ split.group_name|gname }} are Voting in <a href="{{ url_for('TopicDetail', topic_id=split.topic_id) }}">the Conversation</a>.
       The map is frozen meanwhile: new Members can still join, and are placed in a half once the split is done.</p>
   {% elif split.phase == 'suggesting' %}
     <h2>Suggest a way to split</h2>
     <p>The software drew a circle around each concentration of Members and proposed {{ choices|length }} way{{ 's' if choices|length != 1 }} to split.
-      Any Member of Group {{ split.group_name }} can suggest another, by choosing which circles go in each half. Suggestions stay open until none
+      Any Member of Group {{ split.group_name }}{{ split.group_name|gname }} can suggest another, by choosing which circles go in each half. Suggestions stay open until none
       has come in for {{ seasoning.days // 7 }} weeks{% if split.last_change %} (now at least until {{ (split.last_change + seasoning)|day }}){% endif %}.</p>
     {% if split.result and split.result.short %}<p class="notice">The last Vote ended on {{ split.result.at[:10] }} with the leading way at {{ split.result.share|pct }} of the ballots,
       short of the Rules Committee's Approval, so the group hasn't split yet. Suggest more ways if you like; then the Vote runs again.</p>{% endif %}
@@ -26,11 +26,11 @@
       Committee's Approval: at the end of the count, that share of all the ballots must be counting for it. If not, the group doesn't split yet:
       Members can suggest more ways, and the Vote runs again.</p>
   {% elif split.phase == 'done' %}
-    <h2>Group {{ split.group_name }} has split</h2>
-    <p>{% for name, size in split.result.sizes.items() %}Group {{ name }}: {{ size }} Members{{ " · " if not loop.last }}{% endfor %}.
+    <h2>Group {{ split.group_name }}{{ split.group_name|gname }} has split</h2>
+    <p>{% for name, size in split.result.sizes.items() %}Group {{ name }}{{ name|gname }}: {{ size }} Members{{ " · " if not loop.last }}{% endfor %}.
       The winning way was Choice {{ numbers.get(split.result.winner) }}.</p>
   {% else %}
-    <h2>Group {{ split.group_name }} did not split</h2>
+    <h2>Group {{ split.group_name }}{{ split.group_name|gname }} did not split</h2>
   {% endif %}
 </div>
 

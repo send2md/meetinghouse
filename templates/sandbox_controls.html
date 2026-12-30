@@ -10,7 +10,7 @@
   <p><a href="{{ url_for('MemberMap') }}">See them on the map</a>.</p>
   <p>{{ members }} pretend Members in {{ group_sizes|length }} group{{ '' if group_sizes|length == 1 else 's' }}, and {{ conversations }} Conversations.</p>
   {% if group_sizes|length > 1 %}
-  <p class="muted">{% for name, size in group_sizes %}Group {{ name }}: {{ size }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  <p class="muted">{% for name, size in group_sizes %}Group {{ name }}{{ name|gname }}: {{ size }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
   {% endif %}
 </div>
 

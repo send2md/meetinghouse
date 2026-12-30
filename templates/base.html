@@ -16,28 +16,23 @@
       <a href="{{ url_for('Dashboard') }}" class="{{ 'active' if ep == 'Dashboard' }}">Dashboard</a>
       {% endif %}
       <div class="menu">
-        <button type="button" class="menu-name {{ 'active' if ep in ('LookAround', 'Design', 'AboutTheArt', 'FromTheFounder', 'Words', 'RankedChoicePage', 'DistributePointsPage') }}" aria-expanded="false">About</button>
+        <button type="button" class="menu-name {{ 'active' if ep in ('Design', 'AboutTheArt', 'FromTheFounder', 'Words', 'RankedChoicePage', 'DistributePointsPage', 'SandboxControls') }}" aria-expanded="false">About</button>
         <div class="submenu">
-          {% if not current_participant %}
-          <a href="{{ url_for('LookAround') }}" class="{{ 'active' if ep == 'LookAround' }}">Look around</a>
+          <a href="{{ url_for('Design') }}" class="{{ 'active' if ep == 'Design' }}">What Is This?</a>
+          <a href="{{ url_for('Words') }}" class="{{ 'active' if ep == 'Words' }}">Glossary</a>
+          {% if sandbox %}
+          <a href="{{ url_for('SandboxControls') }}" class="{{ 'active' if ep == 'SandboxControls' }}">Sandbox</a>
+          {% else %}
+          <a href="{{ sandbox_url }}">Sandbox</a>
           {% endif %}
-          <a href="{{ url_for('Design') }}" class="{{ 'active' if ep == 'Design' }}">How Meetinghouse works</a>
-          <a href="{{ url_for('RankedChoicePage') }}" class="sub {{ 'active' if ep == 'RankedChoicePage' }}">Ranked Choice</a>
-          <a href="{{ url_for('DistributePointsPage') }}" class="sub {{ 'active' if ep == 'DistributePointsPage' }}">Distribute the Points</a>
-          <a href="{{ url_for('Words') }}" class="{{ 'active' if ep == 'Words' }}">Words</a>
           <a href="{{ url_for('FromTheFounder') }}" class="{{ 'active' if ep == 'FromTheFounder' }}">From the Founder</a>
-          {% if not sandbox %}
-          <a href="{{ sandbox_url }}">Practice sandbox</a>
-          {% endif %}
         </div>
       </div>
+      <a href="{{ url_for('SubsectionView', name='forum') }}" class="{{ 'active' if ep == 'SubsectionView' and committee == 'forum' }}">Forum</a>
       <div class="menu">
-        <button type="button" class="menu-name {{ 'active' if ep in ('SubsectionView', 'CurrentRules', 'StewardsPage', 'StewardVote') }}" aria-expanded="false">Committees</button>
+        <button type="button" class="menu-name {{ 'active' if (ep == 'SubsectionView' and committee in ('rules', 'jury')) or ep in ('CurrentRules', 'StewardsPage', 'StewardVote', 'Treasury') }}" aria-expanded="false">Service</button>
         <div class="submenu">
-          <a href="{{ url_for('SubsectionView', name='forum') }}" class="{{ 'active' if ep == 'SubsectionView' and committee == 'forum' }}">Forum</a>
-          <a href="{{ url_for('SubsectionView', name='rules') }}" class="{{ 'active' if ep == 'SubsectionView' and committee == 'rules' }}">Rules</a>
-          <a href="{{ url_for('CurrentRules') }}" class="sub {{ 'active' if ep == 'CurrentRules' }}">Current Rules</a>
-          <a href="{{ url_for('StewardsPage') }}" class="sub {{ 'active' if ep in ('StewardsPage', 'StewardVote') }}">Stewards</a>
+          <a href="{{ url_for('SubsectionView', name='rules') }}" class="{{ 'active' if ep == 'SubsectionView' and committee == 'rules' }}">Rules Committee</a>
           <a href="{{ url_for('SubsectionView', name='jury') }}" class="{{ 'active' if ep == 'SubsectionView' and committee == 'jury' }}">Jury</a>
         </div>
       </div>
