@@ -23,10 +23,10 @@
 {% endif %}
 
 {% if topic.group != 'A' %}
-<p class="muted">This Conversation is for <strong>Group {{ topic.group }}</strong>: only its Members can take part. <a href="{{ url_for('GroupsPage') }}">About groups</a></p>
+<p class="muted">This Conversation is for <strong>Group {{ topic.group }}{{ topic.group|gname }}</strong>: only its Members can take part. <a href="{{ url_for('GroupsPage') }}">About groups</a></p>
 {% endif %}
 {% if split %}
-<div class="card notice"><p>If this passes, Group {{ topic.split_group }} goes on to choose how to split.
+<div class="card notice"><p>If this passes, Group {{ topic.split_group }}{{ topic.split_group|gname }} goes on to choose how to split.
   <a href="{{ url_for('SplitPage', split_id=split.id) }}">See the frozen map and how splitting works</a></p></div>
 {% endif %}
 {% if can_flag or can_move or topic.group_flags %}
@@ -38,7 +38,7 @@
   {% if can_move and move_choices %}
   <form method="post" action="{{ url_for('MoveGroup', topic_id=topic.id) }}">
     <label>Move it to another of your groups (first week only)</label>
-    <select name="group">{% for grp in move_choices %}<option value="{{ grp }}">Group {{ grp }}{% if grp == 'A' %} (all of Meetinghouse){% endif %}</option>{% endfor %}</select>
+    <select name="group">{% for grp in move_choices %}<option value="{{ grp }}">Group {{ grp }}{{ grp|gname }}{% if grp == 'A' %} (all of Meetinghouse){% endif %}</option>{% endfor %}</select>
     <p><input type="submit" class="secondary" value="Move it"></p>
   </form>
   {% endif %}

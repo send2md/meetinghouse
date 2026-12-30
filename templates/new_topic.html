@@ -16,7 +16,7 @@
       <label>Which group is this for?</label>
       <select name="group">
         {% for grp in my_groups %}
-          <option value="{{ grp }}" {% if form.get('group') == grp %}selected{% endif %}>Group {{ grp }}{% if grp == 'A' %} (all of Meetinghouse){% endif %}</option>
+          <option value="{{ grp }}" {% if form.get('group') == grp %}selected{% endif %}>Group {{ grp }}{{ grp|gname }}{% if grp == 'A' %} (all of Meetinghouse){% endif %}</option>
         {% endfor %}
       </select>
       <p class="muted">Only that group's Members can take part. {% if subsection.value == "Jury" %}Choose the group where the trouble happened; a Dismissal applies everywhere.{% else %}Choose the smallest group the matter concerns.{% endif %}</p>

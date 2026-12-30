@@ -363,7 +363,7 @@ def test_the_real_site_links_to_the_practice_sandbox(client, monkeypatch):
     monkeypatch.delenv("MEETINGHOUSE_SANDBOX", raising=False)
     front = test_client.get("/login").data.decode()
     assert "Practice in the sandbox" in front and "https://sandbox.meetinghouse.ai/" in front
-    assert "Practice sandbox" in test_client.get("/design").data.decode()  # in the About menu too
+    assert ">Sandbox</a>" in test_client.get("/design").data.decode()  # in the About menu too
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
     assert "Practice in the sandbox" not in test_client.get("/login").data.decode()  # not inside the sandbox itself
 
@@ -440,3 +440,25 @@ def test_errors_that_escape_flask_still_get_a_page_and_a_report(client, monkeypa
     page = test_client.get("/look")
     assert page.status_code == 500 and b"It has been reported" in page.data
     assert "RuntimeError: outside Flask" in (tmp_path / "errors.log").read_text()
+
+
+def test_the_sandbox_tour_links_to_every_step(tmp_path, monkeypatch, client):
+    import persistence
+    import sandbox
+
+    test_client, app_module = client
+    assert test_client.get("/sandbox/tour").status_code == 404  # never on the real site
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    db = str(tmp_path / "tour.db")
+    sandbox.Seed(db, str(tmp_path / "u"), settings={"members": 400, "groups": 6, "continents": 2, "conversations": 1})
+    conn = persistence.Connect(db)
+    monkeypatch.setattr(app_module, "conn", conn)
+    app_module._PrepareDatabase(conn)
+    monkeypatch.setattr(app_module, "house", persistence.LoadHouse(conn))
+    page = test_client.get("/sandbox/tour").data.decode()
+    assert "no example yet" not in page and "none open now" not in page, page[page.find("Dividing"):][:3000]
+    import re
+    links = set(re.findall(r'href="(/(?:topic|split)/[^"]+)"', page))
+    assert len(links) >= 15
+    for link in links:
+        assert test_client.get(link).status_code == 200, link

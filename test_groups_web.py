@@ -46,7 +46,7 @@ def test_splitting_on_the_site(client):
         security.UpdateMember(conn, p.id, town=CODES[code][0], zip=code, country="United States")
         others.append(p.id)
     page = _Text(test_client.get("/groups"))
-    assert "Why you think Group A should split" in page
+    assert "Why you think Group A · People should split" in page
     resp = test_client.post("/groups/A/split", data={"description": "We're too many to know each other."})
     topic_id = resp.headers["Location"].rsplit("/", 1)[-1]
     topic = house.topics[topic_id]

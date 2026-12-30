@@ -614,6 +614,23 @@ def _Finish(house, conn, split, now, spot_of):
     )
     conn.commit()
     _Log(conn, "group_split", now, split_id=split["id"], group=split["group_name"], sizes=result["sizes"])
+    NameHalves(conn, circles, names, now)
+
+
+def NameHalves(conn, circles, half_of_circle, now):
+    """Name each new half after an animal from where its Members live (animals.py)."""
+    import animals
+
+    taken = persistence.UsedGroupNames(conn)
+    for half in sorted(set(half_of_circle.values())):
+        centre = animals.Centre(
+            [(c["lat"], c["lon"], len(c["members"])) for i, c in enumerate(circles) if half_of_circle[i] == half]
+        )
+        if centre is None:
+            continue
+        name = animals.Pick(half, centre[0], centre[1], taken)
+        taken.add(name)
+        _Log(conn, "group_named", now, group=half, name=name, by="software")
 
 
 def PlaceNewMember(house, conn, participant_id, spot):

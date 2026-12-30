@@ -28,12 +28,12 @@
   <h3>Show all the Members in a group</h3>
   <form method="get">
     <select name="group" aria-label="Group">
-      {% for name in groups %}<option value="{{ name }}" {% if name == group %}selected{% endif %}>Group {{ name }}{% if name == 'A' %} (all of Meetinghouse){% endif %}</option>{% endfor %}
+      {% for name in groups %}<option value="{{ name }}" {% if name == group %}selected{% endif %}>Group {{ name }}{{ name|gname }}{% if name == 'A' %} (all of Meetinghouse){% endif %}</option>{% endfor %}
     </select>
     <input type="submit" value="Show them">
   </form>
   {% if group_members is not none %}
-    <p><strong>{{ group_members|length }} Member{{ 's' if group_members|length != 1 }} in Group {{ group }}</strong></p>
+    <p><strong>{{ group_members|length }} Member{{ 's' if group_members|length != 1 }} in Group {{ group }}{{ group|gname }}</strong></p>
     <p>{% for p in group_members %}<a href="{{ url_for('Archive', member=p.id) }}">{{ p.name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
   {% endif %}
 </div>

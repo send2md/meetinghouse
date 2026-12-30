@@ -546,13 +546,21 @@ def NearlyIdentical(a, b):
     return difflib.SequenceMatcher(None, na, nb).ratio() >= NEAR_IDENTICAL_RATIO
 
 
-DECISION_KINDS = ("company_add", "company_remove", "fiscal_host")
+DECISION_KINDS = ("company_add", "company_remove", "fiscal_host", "group_name")
 
 
 def CheckDecision(decision):
     """Check the shape of a company or Fiscal Host decision; return it tidied."""
     if not isinstance(decision, dict) or decision.get("kind") not in DECISION_KINDS:
         raise InvalidTopic("Choose what the Rules Question decides.")
+    if decision["kind"] == "group_name":
+        group = (decision.get("group") or "").strip()
+        name = " ".join((decision.get("name") or "").split())
+        if not group or group == "A":
+            raise InvalidTopic("Choose which group to rename. Group A, all of Meetinghouse, is always People.")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z '\-]{1,29}", name):
+            raise InvalidTopic("A group's name is 2 to 30 letters, and may have spaces, hyphens and apostrophes.")
+        return {"kind": "group_name", "group": group, "name": name}
     if decision["kind"] == "fiscal_host":
         name = (decision.get("name") or "").strip()
         if not name:
@@ -569,6 +577,8 @@ def DescribeDecision(decision):
         return f"Add {decision['company']} to the approved ID-check companies"
     if decision["kind"] == "company_remove":
         return f"Remove {decision['company']} from the approved ID-check companies"
+    if decision["kind"] == "group_name":
+        return f"Call Group {decision['group']} the {decision['name']}"
     return f"Make {decision['name']} the Fiscal Host"
 
 
@@ -746,6 +756,16 @@ class Meetinghouse:
             title = f"Should Group {split_group} split?"
             poll_question = f"Do we split Group {split_group} into two groups?"
             proposed_change = software_ref = decision = None
+        elif subsection is Subsection.RULES and isinstance(decision, dict) and decision.get("kind") == "group_name":
+            # A group renames itself: only its own Members decide.
+            decision = CheckDecision(decision)
+            if not self.InGroup(author.id, decision["group"]):
+                raise NotInGroup(f"Only Members of Group {decision['group']} can propose its name.")
+            group = decision["group"]
+            title = title or DescribeDecision(decision)
+            poll_question = f"Shall Group {decision['group']} be called the {decision['name']}?"
+            proposed_change = software_ref = None
+            target_subsection = None
         elif subsection is Subsection.RULES:
             group = "A"  # the Rules are global, decided by all of Meetinghouse
             if sum(x is not None and x != "" for x in (proposed_change, software_ref, decision)) > 1:
@@ -1395,7 +1415,9 @@ class Meetinghouse:
             return
         if topic.decision:
             d = topic.decision
-            if d["kind"] == "fiscal_host":
+            if d["kind"] == "group_name":
+                self._Log("group_named", now, topic_id=topic.id, group=d["group"], name=d["name"], by="vote")
+            elif d["kind"] == "fiscal_host":
                 self._Log("fiscal_host_changed", now, topic_id=topic.id, name=d["name"], url=d.get("url", ""))
             else:
                 kind = "id_company_added" if d["kind"] == "company_add" else "id_company_removed"
