@@ -211,6 +211,9 @@ def Seed(db_path, upload_dir, now=None, settings=None):
     )
     Comment(talk, "dorothy", "It's low so that a bully can't hide behind a quiet majority. The Threshold still needs half of us to Vote.", Ago(2))
 
+    # 9. One open Rules Vote of each other kind: software, a company, the Fiscal Host.
+    _AddRulesExamples(house, people, Ago)
+
     # A bigger Meeting, when the sandbox controls ask for one.
     rng = random.Random(
         f"{settings['members']}-{settings['groups']}-{settings['conversations']}-{settings['taking_part']}-{settings['continents']}"
@@ -226,6 +229,15 @@ def Seed(db_path, upload_dir, now=None, settings=None):
         _MakeGroups(house, conn, spots, settings["groups"], rng, now)
     if settings["conversations"]:
         _AddConversations(house, conn, spots, settings["conversations"], settings["taking_part"], rng, now)
+    # 10. A Jury Conversation, and, in a big enough Meeting, each step of dividing a group.
+    originals = {people[m[0]] for m in MEMBERS}
+    extra = sorted(pid for pid in spots if pid not in originals)
+    _AddJuryExample(house, people, extra[0] if extra else people["marcus"], Ago)
+    import groups as _groups
+
+    _groups.InitSchema(conn)
+    _AddSplitExamples(house, conn, spots, rng, now)
+    _AddRenameExample(house, spots, Ago)
 
     for topic in house.topics.values():
         persistence.SaveTopic(conn, topic)
@@ -249,6 +261,160 @@ def Seed(db_path, upload_dir, now=None, settings=None):
                         ranking=[people["elijah"], people["grace"]])
     stewards.AddComment(house, conn, election, people["marcus"], "Elijah, would you be able to fix the site if it went down at night?", Ago(7))
     return people
+
+
+# --- Examples of every step, for the sandbox tour (/sandbox/tour) ---------------------
+
+FAKE_COMMIT = "4f2a9c1e0b7d3a5f6e8c9b1d2a4f6e8c0b2d4f6a"
+
+
+def _AddRulesExamples(house, people, Ago):
+    """One open Rules Vote of each kind besides a setting: a software change,
+    an ID-check company, the Fiscal Host."""
+    def Vote(topic, who, choice, reason, days):
+        house.CastVote(topic.id, people[who], choice, reason, Ago(days))
+
+    software = house.CreateTopic(
+        people["elijah"], Subsection.RULES, "Show the date each Comment was written", Ago(9),
+        description="This software change adds the date beside every Comment. The code is on GitHub, at the commit named here; "
+                    "anyone can read it before Voting.",
+        software_ref=FAKE_COMMIT,
+    )
+    Vote(software, "elijah", VoteChoice.YES, "I read the change: it's small and only touches how Comments are shown.", 8)
+    Vote(software, "grace", VoteChoice.YES, "Dates would help me follow long Conversations.", 7)
+    company = house.CreateTopic(
+        people["samuel"], Subsection.RULES, None, Ago(7),
+        description="Didit checks IDs from most countries with a live selfie. Adding it gives Members a choice.",
+        decision={"kind": "company_add", "company": "didit"},
+    )
+    Vote(company, "samuel", VoteChoice.YES, "More choice of company is good for people in other countries.", 6)
+    house.AddPost(company.id, people["dorothy"], "How long does it keep our photos? I'd like to know before I Vote.", Ago(5))
+    host = house.CreateTopic(
+        people["grace"], Subsection.RULES, None, Ago(5),
+        description="A pretend Fiscal Host for practice: it would hold the donations and pay the bills, in the open.",
+        decision={"kind": "fiscal_host", "name": "Friends of the Meetinghouse Fund (pretend)", "url": ""},
+    )
+    Vote(host, "grace", VoteChoice.YES, "They already hold money for two other community groups.", 4)
+    Vote(host, "thomas", VoteChoice.NO, "I'd like to compare at least one other Fiscal Host first.", 3)
+
+
+def _AddJuryExample(house, people, target, Ago):
+    """An open Jury Conversation about a pretend Member."""
+    jury = house.CreateTopic(
+        people["dorothy"], Subsection.JURY, None, Ago(4),
+        description="This Member has posted the same advertisement in eleven Conversations this week, after being asked to stop.",
+        target_participant_id=target,
+    )
+    house.AddPost(jury.id, people["samuel"], "I asked them twice, kindly, in the Comments. The ads kept coming.", Ago(3))
+    house.AddPost(jury.id, people["ruth"], "Could someone write to them first? A short Dismissal seems fair if not.", Ago(3))
+    house.CastVote(jury.id, people["dorothy"], VoteChoice.YES, "It crowds out real Conversations.", Ago(3))
+    house.CastVote(jury.id, people["samuel"], VoteChoice.YES, "I asked twice. A short Dismissal gives them time to think.", Ago(2))
+
+
+def _AddSplitExamples(house, conn, spots, rng, now):
+    """Three groups, each at a different step of dividing: deciding whether to
+    split, suggesting ways, and Voting on a way. Returns {step: group}."""
+    import groups
+
+    def Ago(days):
+        return now - dt.timedelta(days=days)
+
+    members = {}
+    for pid in spots:
+        members.setdefault(house.GroupOf(pid), []).append(pid)
+    already = {s["group_name"] for s in groups.Splits(conn)}
+    candidates = sorted((g for g in members if g not in already and len(members[g]) >= 8), key=lambda g: (-len(members[g]), g))
+    made = {}
+    for step in ("deciding", "suggesting", "rating"):
+        while candidates:
+            group = candidates.pop(0)
+            circles = groups.Circles({pid: spots[pid] for pid in members[group]})
+            ways = groups.SoftwareWays(circles)
+            if ways:
+                break
+        else:
+            break
+        people = sorted(members[group])
+        voters = rng.sample(people, min(len(people), 6))
+        start = Ago({"deciding": 5, "suggesting": 30, "rating": 40}[step])
+        topic = house.CreateTopic(
+            voters[0], Subsection.RULES, None, start, split_group=group,
+            description=f"Group {group} has {len(people)} Members now. Two smaller groups would let more of us know each other.",
+        )
+        for pid in voters:
+            house.MarkRead(topic.id, pid, start + dt.timedelta(hours=1))
+            house.CastVote(topic.id, pid, VoteChoice.YES, rng.choice(REASONS["yes"]), start + dt.timedelta(hours=2))
+        split_id = f"sandbox-example-{step}"
+        frozen = {pid: spots[pid] for pid in people}
+        if step == "deciding":
+            conn.execute(
+                "INSERT INTO splits (id, group_name, topic_id, phase, frozen_at, spots_json) VALUES (?, ?, ?, 'deciding', ?, ?)",
+                (split_id, group, topic.id, start.isoformat(), json.dumps(frozen)),
+            )
+            made[step] = group
+            continue
+        topic.closed, topic.closed_at, topic.result = True, start + dt.timedelta(days=21), PollResult.PASSED
+        opened = start + dt.timedelta(days=21)
+        choice_ids = []
+        for label, first_half in ways:
+            choice_ids.append(f"{split_id}-{len(choice_ids) + 1}")
+            conn.execute(
+                "INSERT INTO split_choices (id, split_id, author_id, label, first_half_json, at) VALUES (?, ?, NULL, ?, ?, ?)",
+                (choice_ids[-1], split_id, f"The software's way: {label.lower()}", json.dumps(first_half), opened.isoformat()),
+            )
+        # One Member's own suggestion, as uneven as the rules allow.
+        for i in range(len(circles)):
+            if groups.CheckWay([i], circles) is None and all(
+                not groups._SamePartition([i], w[1], len(circles)) for w in ways
+            ):
+                choice_ids.append(f"{split_id}-{len(choice_ids) + 1}")
+                conn.execute(
+                    "INSERT INTO split_choices (id, split_id, author_id, label, first_half_json, at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (choice_ids[-1], split_id, voters[1], "Suggested by a Member", json.dumps([i]), (opened + dt.timedelta(days=1)).isoformat()),
+                )
+                break
+        if step == "suggesting":
+            conn.execute(
+                "INSERT INTO splits (id, group_name, topic_id, phase, frozen_at, spots_json, circles_json, last_change)"
+                " VALUES (?, ?, ?, 'suggesting', ?, ?, ?, ?)",
+                (split_id, group, topic.id, start.isoformat(), json.dumps(frozen), json.dumps(circles), Ago(2).isoformat()),
+            )
+        else:
+            voting = Ago(4)
+            conn.execute(
+                "INSERT INTO splits (id, group_name, topic_id, phase, frozen_at, spots_json, circles_json, last_change, voting_started)"
+                " VALUES (?, ?, ?, 'rating', ?, ?, ?, ?, ?)",
+                (split_id, group, topic.id, start.isoformat(), json.dumps(frozen), json.dumps(circles), Ago(1).isoformat(), voting.isoformat()),
+            )
+            for n, pid in enumerate(voters[:4]):
+                ranking = choice_ids[n % len(choice_ids):] + choice_ids[: n % len(choice_ids)]
+                conn.execute(
+                    "INSERT INTO split_ballots (split_id, participant_id, ranking_json, reason, at) VALUES (?, ?, ?, ?, ?)",
+                    (split_id, pid, json.dumps(ranking), "This keeps neighbors together.", Ago(3 - n * 0.5).isoformat()),
+                )
+        made[step] = group
+    conn.commit()
+    return made
+
+
+def _AddRenameExample(house, spots, Ago):
+    """A group's open Vote on a new animal name."""
+    import animals
+
+    members = {}
+    for pid in spots:
+        members.setdefault(house.GroupOf(pid), []).append(pid)
+    group = next((g for g in sorted(members, key=lambda g: (-len(members[g]), g)) if g != "A"), None)
+    if group is None:
+        return
+    new = next(n for n in animals.ANIMALS["world"] if n not in ("Swallows",))
+    people = sorted(members[group])
+    topic = house.CreateTopic(
+        people[0], Subsection.RULES, None, Ago(3),
+        description="We'd like a name that feels like ours. Any Member of this group can suggest another in the Comments.",
+        decision={"kind": "group_name", "group": group, "name": "Night " + new},
+    )
+    house.CastVote(topic.id, people[0], VoteChoice.YES, "It's what we see on summer evenings here.", Ago(2))
 
 
 # --- A bigger pretend Meeting (the sandbox controls) ----------------------------------

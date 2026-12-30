@@ -252,7 +252,7 @@ def test_new_groups_get_animals_from_where_they_live_never_used_twice(tmp_path):
     half_of = {i: ("AA" if i == 0 else "AB") for i in range(len(circles))}
     groups.NameHalves(conn, circles, half_of, t0)
     names = persistence.GroupNames(conn)
-    assert set(names) == {"AA", "AB"} and names["AA"] != names["AB"]
+    assert set(names) == {"A", "AA", "AB"} and names["A"] == "People" and names["AA"] != names["AB"]
     # A later group never gets an animal another group has had, even a replaced one.
     persistence.LogEvent(conn, {"kind": "group_named", "at": t0, "group": "AA", "name": "Narwhals", "by": "vote"})
     old = names["AA"]
@@ -262,6 +262,11 @@ def test_new_groups_get_animals_from_where_they_live_never_used_twice(tmp_path):
     # A second group Voting for a name already taken doesn't get it.
     persistence.LogEvent(conn, {"kind": "group_named", "at": t0, "group": "AB", "name": "Narwhals", "by": "vote"})
     assert persistence.GroupNames(conn)["AB"] == names["AB"]
+    try:
+        animals.CheckName("people", [])
+        assert False
+    except ValueError as exc:
+        assert "Group A" in str(exc)
     try:
         animals.CheckName("narwhals", persistence.UsedGroupNames(conn))
         assert False

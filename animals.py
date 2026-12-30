@@ -4,7 +4,7 @@ When a group splits, the software names each new half after an animal from
 the part of the world where its Members live: Group AAB might become "the
 Puffins". No two groups share a name. A group can choose another name later
 with a Rules Vote of its own Members (decision kind "group_name"). Group A,
-all of Meetinghouse, keeps no animal.
+all of Meetinghouse, is always "People", and no other group can take that name.
 
 Names are written to the public log ("group_named"), and the site reads
 them back from there (persistence.GroupNames).
@@ -80,6 +80,8 @@ ANIMALS = {
 
 _ALL = [name for names in ANIMALS.values() for name in names]
 assert len(_ALL) == len({n.lower() for n in _ALL}), "an animal is listed twice"
+
+WHOLE_MEETING = "People"  # Group A's name, fixed
 
 NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z '\-]{1,29}")
 
@@ -159,6 +161,8 @@ def CheckName(name, taken):
     name = " ".join((name or "").split())
     if not NAME_PATTERN.fullmatch(name):
         raise ValueError("A group's name is 2 to 30 letters, and may have spaces, hyphens and apostrophes.")
+    if name.lower() == WHOLE_MEETING.lower():
+        raise ValueError(f"{WHOLE_MEETING} is the name of Group A, all of Meetinghouse.")
     if name.lower() in {t.lower() for t in taken}:
         raise ValueError(f"The {name} is already taken: each animal is used by only one group, ever.")
     return name

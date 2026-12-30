@@ -542,6 +542,56 @@ def _SandboxMembers():
 _sandbox_rebuild_runner = {"run": None}  # tests set this to rebuild in the same process
 
 
+@app.route("/sandbox/tour")
+def SandboxTour():
+    """In the practice sandbox only: a link to a live example of every step."""
+    if not _Sandbox():
+        abort(404)
+    open_topics = sorted((t for t in house.topics.values() if not t.closed), key=lambda t: t.created_at)
+
+    def First(test):
+        return next((t for t in open_topics if test(t)), None)
+
+    forum, rules, jury = Subsection.FORUM, Subsection.RULES, Subsection.JURY
+    splits = groups.Splits(conn)
+
+    def SplitAt(phase):
+        return next((s for s in splits if s["phase"] == phase), None)
+
+    deciding = SplitAt("deciding")
+    return render_template(
+        "sandbox_tour.html",
+        dividing=[
+            ("Deciding whether to split", "Members of the group Vote Yes, Abstain or No on splitting it.",
+             url_for("TopicDetail", topic_id=deciding["topic_id"]) if deciding else None,
+             f"Group {deciding['group_name']}" if deciding else None),
+            ("Suggesting ways to split", "The map is drawn in circles; the software offers two ways and Members can suggest more.",
+             url_for("SplitPage", split_id=SplitAt("suggesting")["id"]) if SplitAt("suggesting") else None,
+             f"Group {SplitAt('suggesting')['group_name']}" if SplitAt("suggesting") else None),
+            ("Voting on a way", "Members rank the ways by Ranked Choice.",
+             url_for("SplitPage", split_id=SplitAt("rating")["id"]) if SplitAt("rating") else None,
+             f"Group {SplitAt('rating')['group_name']}" if SplitAt("rating") else None),
+            ("Split, and named", "The two new groups, each named after an animal from where its Members live.",
+             url_for("SplitPage", split_id=SplitAt("done")["id"]) if SplitAt("done") else None,
+             f"Group {SplitAt('done')['group_name']}" if SplitAt("done") else None),
+        ],
+        votes=[
+            ("Forum", "A Discussion, with no Question yet", First(lambda t: t.subsection is forum and not t.poll_question)),
+            ("Forum", "Yes, Abstain or No", First(lambda t: t.subsection is forum and t.poll_question and t.vote_kind == meetinghouse.YES_NO)),
+            ("Forum", "Ranked Choice", First(lambda t: t.subsection is forum and t.vote_kind == "ranked")),
+            ("Forum", "Distribute the Points", First(lambda t: t.subsection is forum and t.vote_kind == "points")),
+            ("Rules Committee", "Changing a setting", First(lambda t: t.subsection is rules and t.proposed_change is not None)),
+            ("Rules Committee", "Approving a software change", First(lambda t: t.subsection is rules and t.software_ref)),
+            ("Rules Committee", "Adding an ID-check company", First(lambda t: t.subsection is rules and (t.decision or {}).get("kind") == "company_add")),
+            ("Rules Committee", "Choosing the Fiscal Host", First(lambda t: t.subsection is rules and (t.decision or {}).get("kind") == "fiscal_host")),
+            ("Rules Committee", "A group renaming itself", First(lambda t: t.subsection is rules and (t.decision or {}).get("kind") == "group_name")),
+            ("Rules Committee", "A Discussion, with no Question yet", First(lambda t: t.subsection is rules and not t.poll_question and not t.split_group)),
+            ("Jury", "Whether to dismiss a Member for a time", First(lambda t: t.subsection is jury)),
+        ],
+        big_enough=len(house.participants) >= 100,
+    )
+
+
 @app.route("/sandbox/controls", methods=["GET", "POST"])
 def SandboxControls():
     """In the practice sandbox only: choose how big the pretend Meeting is, and rebuild it."""

@@ -16,12 +16,12 @@
       <a href="{{ url_for('Dashboard') }}" class="{{ 'active' if ep == 'Dashboard' }}">Dashboard</a>
       {% endif %}
       <div class="menu">
-        <button type="button" class="menu-name {{ 'active' if ep in ('Design', 'AboutTheArt', 'FromTheFounder', 'Words', 'RankedChoicePage', 'DistributePointsPage', 'SandboxControls') }}" aria-expanded="false">About</button>
+        <button type="button" class="menu-name {{ 'active' if ep in ('Design', 'AboutTheArt', 'FromTheFounder', 'Words', 'RankedChoicePage', 'DistributePointsPage', 'SandboxControls', 'SandboxTour') }}" aria-expanded="false">About</button>
         <div class="submenu">
           <a href="{{ url_for('Design') }}" class="{{ 'active' if ep == 'Design' }}">What Is This?</a>
           <a href="{{ url_for('Words') }}" class="{{ 'active' if ep == 'Words' }}">Glossary</a>
           {% if sandbox %}
-          <a href="{{ url_for('SandboxControls') }}" class="{{ 'active' if ep == 'SandboxControls' }}">Sandbox</a>
+          <a href="{{ url_for('SandboxTour') }}" class="{{ 'active' if ep in ('SandboxTour', 'SandboxControls') }}">Sandbox</a>
           {% else %}
           <a href="{{ sandbox_url }}">Sandbox</a>
           {% endif %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Sandbox tour — Meetinghouse{% endblock %}
+{% block content %}
+<h1>Sandbox tour</h1>
+<p>Every step of Meetinghouse, live in the sandbox. Open any of them to see how it looks; to take part, first
+  <a href="{{ url_for('Dashboard') }}">step into a pretend Member</a> from the front page. Everyone here is made up, so try anything.</p>
+
+<div class="card">
+  <h2>Dividing a group</h2>
+  {% if not big_enough %}
+  <p class="muted">These need a bigger pretend Meeting, with Members living in different places.</p>
+  <form method="post" action="{{ url_for('SandboxControls') }}">
+    <input type="hidden" name="members" value="400"><input type="hidden" name="continents" value="2">
+    <input type="hidden" name="groups" value="6"><input type="hidden" name="conversations" value="1">
+    <input type="hidden" name="taking_part" value="40">
+    <button type="submit">Rebuild with 400 Members on two continents, in 6 groups</button>
+  </form>
+  {% endif %}
+  <ol class="tour">
+    {% for title, words, link, group in dividing %}
+    <li><strong>{{ title }}</strong>{% if link %}: <a href="{{ link }}">{{ group }}{{ group[6:]|gname if group }}</a>{% else %} <span class="muted">(no example yet)</span>{% endif %}<br>
+      <span class="muted">{{ words }}</span></li>
+    {% endfor %}
+  </ol>
+</div>
+
+<div class="card">
+  <h2>Each kind of Vote</h2>
+  <table>
+    <tr><th>Committee</th><th>Kind</th><th>Example</th></tr>
+    {% for committee, kind, topic in votes %}
+    <tr><td>{{ committee }}</td><td>{{ kind }}</td>
+      <td>{% if topic %}<a href="{{ url_for('TopicDetail', topic_id=topic.id) }}">{{ topic.title }}</a>{% else %}<span class="muted">none open now</span>{% endif %}</td></tr>
+    {% endfor %}
+    <tr><td>Stewards</td><td>Choosing a Steward, by Ranked Choice</td><td><a href="{{ url_for('StewardsPage') }}">Stewards and Steward Votes</a></td></tr>
+  </table>
+</div>
+<p><a href="{{ url_for('SandboxControls') }}">Sandbox controls</a>: choose how big the pretend Meeting is.</p>
+{% endblock %}

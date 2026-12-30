@@ -557,7 +557,7 @@ def CheckDecision(decision):
         group = (decision.get("group") or "").strip()
         name = " ".join((decision.get("name") or "").split())
         if not group or group == "A":
-            raise InvalidTopic("Choose which group to rename. Group A, all of Meetinghouse, has no animal name.")
+            raise InvalidTopic("Choose which group to rename. Group A, all of Meetinghouse, is always People.")
         if not re.fullmatch(r"[A-Za-z][A-Za-z '\-]{1,29}", name):
             raise InvalidTopic("A group's name is 2 to 30 letters, and may have spaces, hyphens and apostrophes.")
         return {"kind": "group_name", "group": group, "name": name}

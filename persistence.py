@@ -842,7 +842,7 @@ def ApprovedCompanies(conn, founding):
 def GroupNames(conn):
     """Each group's animal name: {"AA": "Moose", ...}, from the public log: the
     software's choice when the group was made, then any Rules Vote renaming it."""
-    names, used = {}, {}
+    names, used = {"A": "People"}, {"people": "A"}  # Group A, all of Meetinghouse, is always People
     for entry in sorted(LogEntriesOfKind(conn, "group_named"), key=lambda e: e["seq"]):
         group, name = entry["data"].get("group"), entry["data"].get("name")
         if not name or used.get(name.lower(), group) != group:

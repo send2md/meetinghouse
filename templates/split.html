@@ -12,7 +12,7 @@
       The map is frozen meanwhile: new Members can still join, and are placed in a half once the split is done.</p>
   {% elif split.phase == 'suggesting' %}
     <h2>Suggest a way to split</h2>
-    <p>The software drew a circle around each concentration of Members and proposed {{ choices|length }} way{{ 's' if choices|length != 1 }} to split.
+    <p>The software drew a circle around each concentration of Members and {% set software_ways = choices|selectattr('author_id', 'none')|list %}proposed {{ software_ways|length }} way{{ 's' if software_ways|length != 1 }} to split{% if choices|length > software_ways|length %}; Members have suggested {{ choices|length - software_ways|length }} more{% endif %}.
       Any Member of Group {{ split.group_name }}{{ split.group_name|gname }} can suggest another, by choosing which circles go in each half. Suggestions stay open until none
       has come in for {{ seasoning.days // 7 }} weeks{% if split.last_change %} (now at least until {{ (split.last_change + seasoning)|day }}){% endif %}.</p>
     {% if split.result and split.result.short %}<p class="notice">The last Vote ended on {{ split.result.at[:10] }} with the leading way at {{ split.result.share|pct }} of the ballots,
