@@ -18,8 +18,27 @@ POSTAL = "\n".join(
     ]
 )
 COUNTRIES = "#ISO\tISO3\tnum\tfips\tCountry\n" + "\n".join(
-    ["US\tUSA\t840\tUS\tUnited States", "GB\tGBR\t826\tUK\tUnited Kingdom", "CA\tCAN\t124\tCA\tCanada"]
+    ["US\tUSA\t840\tUS\tUnited States", "GB\tGBR\t826\tUK\tUnited Kingdom", "CA\tCAN\t124\tCA\tCanada",
+     "NG\tNGA\t566\tNI\tNigeria", "BR\tBRA\t076\tBR\tBrazil"]
 )
+# GeoNames' towns file: id, name, plain name, other names, lat, lon, class, code, country, ..., population (column 15).
+TOWNS = "\n".join(
+    "\t".join([str(n), name, plain, "", lat, lon, "P", "PPL", country, "", "", "", "", "", people, "", "", "", ""])
+    for n, (name, plain, lat, lon, country, people) in enumerate([
+        ("Lagos", "Lagos", "6.4550", "3.3941", "NG", "9000000"),
+        ("São Paulo", "Sao Paulo", "-23.5475", "-46.6361", "BR", "12000000"),
+        ("Springfield", "Springfield", "39.8017", "-89.6437", "US", "116000"),
+        ("Springfield", "Springfield", "37.2153", "-93.2982", "US", "169000"),
+        ("Ithaca", "Ithaca", "1.0", "1.0", "US", "30000"),
+    ])
+)
+
+
+def _Towns():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("cities1000.txt", TOWNS + "\n")
+    return buffer.getvalue()
 
 
 def _Zip():
@@ -31,7 +50,7 @@ def _Zip():
 
 
 def test_locator_finds_codes_countries_and_towns(tmp_path):
-    path = geo.Build(str(tmp_path), _Zip(), COUNTRIES)
+    path = geo.Build(str(tmp_path), _Zip(), COUNTRIES, _Towns())
     locator = geo.Locator(path)
     assert locator.Locate("United States", "14850") == (42.442, -76.495)
     assert locator.Locate("USA", "14850-1234") == (42.442, -76.495)  # ZIP+4 falls back to the 5 digits
@@ -39,6 +58,29 @@ def test_locator_finds_codes_countries_and_towns(tmp_path):
     assert locator.Locate("Canada", "K1A 0B1") == (45.422, -75.697)
     assert locator.Locate("United States", "99999", "Trumansburg") == (42.542, -76.666)
     assert locator.Locate("Atlantis", "12345") is None
+    # Countries with no postal codes in the list: placed by their town.
+    assert locator.Locate("Nigeria", "100001", "Lagos") == (6.455, 3.394)
+    assert locator.Locate("Brazil", "01001-000", "São Paulo") == (-23.547, -46.636)
+    assert locator.Locate("Brazil", "", "sao paulo") == (-23.547, -46.636)
+    assert locator.Locate("United States", "", "Springfield") == (37.215, -93.298)  # the bigger of the two
+    assert locator.Locate("United States", "99999", "Ithaca") == (42.442, -76.495)  # the postal list's spot wins
+    assert geo.Version(path) == geo.VERSION
+
+
+def test_an_old_list_is_rebuilt_once(tmp_path, monkeypatch):
+    import sqlite3
+
+    old = tmp_path / "postal.db"
+    db = sqlite3.connect(old)
+    db.execute("CREATE TABLE postal (country TEXT)")
+    db.commit()
+    db.close()
+    assert geo.Version(str(old)) == 0
+    built = []
+    monkeypatch.setattr(geo, "Build", lambda folder: built.append(folder) or str(old))
+    assert geo.RebuildIfOld(str(old), now=1_000_000) is True and built == [str(tmp_path)]
+    assert geo.RebuildIfOld(str(old), now=1_000_000 + 3600) is False  # tried within the day: not again
+    assert geo.RebuildIfOld(str(tmp_path / "missing.db")) is False
 
 
 def test_rough_spot_hides_the_exact_place():
@@ -53,7 +95,7 @@ def test_map_page_shows_towns_and_counts_but_no_names(client):
     page = test_client.get("/map").data.decode()
     assert "can't be placed yet" in page and 'id="member-map"' in page  # an empty map of the world
     assert "map.setView([20, 0], 2)" in page
-    geo.Build(os.path.dirname(app_module.GEO_PATH), _Zip(), COUNTRIES)
+    geo.Build(os.path.dirname(app_module.GEO_PATH), _Zip(), COUNTRIES, _Towns())
     Join(test_client, app_module, "janedoe", "Jane Doe")  # testkit registers Jane in Ithaca, 14850
     test_client.get("/logout")
     page = test_client.get("/map").data.decode()
