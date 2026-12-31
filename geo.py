@@ -8,9 +8,14 @@ Commons Attribution 4.0 licence.
 
     python3 geo.py build /path/to/data/folder
 
-downloads GeoNames' postal codes and country names and builds postal.db
-in that folder. The deploy runs it on the server when postal.db is missing
-or more than six months old.
+downloads GeoNames' postal codes, its towns of 1,000 people or more, and
+its country names, and builds postal.db in that folder. Postal codes don't
+cover every country (much of Africa and some of Asia aren't listed), so a
+Member whose code isn't known is placed by their town instead, from the
+towns list, which covers the whole world. The deploy runs it on the server
+when postal.db is missing or more than six months old, and the regular tick
+job rebuilds it once when it was made by an older version of this file
+(RebuildIfOld).
 """
 
 from __future__ import annotations
@@ -24,6 +29,8 @@ import urllib.request
 import zipfile
 
 POSTAL_URL = "https://download.geonames.org/export/zip/allCountries.zip"
+TOWNS_URL = "https://download.geonames.org/export/dump/cities1000.zip"
+VERSION = 2  # 2: towns of 1,000+ people worldwide, for countries without postal codes
 COUNTRIES_URL = "https://download.geonames.org/export/dump/countryInfo.txt"
 CELL_DEGREES = 0.045  # about 5 km north to south
 
@@ -33,15 +40,19 @@ ALIASES = {
     "uk": "GB", "u.k.": "GB", "great britain": "GB", "england": "GB", "scotland": "GB", "wales": "GB",
     "northern ireland": "GB", "holland": "NL", "the netherlands": "NL", "méxico": "MX", "deutschland": "DE",
     "españa": "ES", "brasil": "BR", "south korea": "KR", "korea": "KR", "russia": "RU", "czech republic": "CZ",
+    "czechia": "CZ", "turkey": "TR", "türkiye": "TR", "ivory coast": "CI", "côte d'ivoire": "CI", "vietnam": "VN",
+    "viet nam": "VN", "dr congo": "CD", "drc": "CD", "eswatini": "SZ", "swaziland": "SZ", "burma": "MM",
 }
 
 
-def Build(folder, postal_zip_bytes=None, countries_text=None):
+def Build(folder, postal_zip_bytes=None, countries_text=None, towns_zip_bytes=None):
     """Build postal.db in `folder`, downloading from GeoNames unless the data is given."""
     if postal_zip_bytes is None:
         postal_zip_bytes = _Download(POSTAL_URL)
     if countries_text is None:
         countries_text = _Download(COUNTRIES_URL).decode("utf-8")
+    if towns_zip_bytes is None:
+        towns_zip_bytes = _Download(TOWNS_URL)
     final = os.path.join(folder, "postal.db")
     temp = final + ".new"
     if os.path.exists(temp):
@@ -54,6 +65,7 @@ def Build(folder, postal_zip_bytes=None, countries_text=None):
         CREATE TABLE postal (country TEXT, code TEXT, place TEXT, lat REAL, lon REAL, PRIMARY KEY (country, code));
         CREATE TABLE places (country TEXT, place TEXT, lat REAL, lon REAL, PRIMARY KEY (country, place));
         CREATE TABLE countries (name TEXT PRIMARY KEY, iso TEXT);
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
         """
     )
     # Read the rows straight into the database (not into memory: there are
@@ -74,6 +86,25 @@ def Build(folder, postal_zip_bytes=None, countries_text=None):
         "INSERT INTO places SELECT country, PYLOWER(place), ROUND(AVG(lat), 3), ROUND(AVG(lon), 3) FROM raw GROUP BY country, PYLOWER(place)"
     )
     db.execute("DROP TABLE raw")
+    # Towns of 1,000+ people everywhere, by their own name and its plain-letter
+    # spelling ("São Paulo" and "Sao Paulo"); where a country has two towns of
+    # the same name, the bigger one. Towns the postal list already has keep
+    # their postal-list spot.
+    with zipfile.ZipFile(io.BytesIO(towns_zip_bytes)) as archive:
+        name = next(n for n in archive.namelist() if n.endswith(".txt"))
+        with archive.open(name) as raw:
+            towns = []
+            for line in io.TextIOWrapper(raw, encoding="utf-8"):
+                f = line.rstrip("\n").split("\t")
+                if len(f) < 15 or not f[4] or not f[5] or not f[8]:
+                    continue
+                people = int(f[14] or 0)
+                for spelling in {f[1], f[2]}:
+                    if spelling:
+                        towns.append((people, f[8], spelling.lower(), round(float(f[4]), 3), round(float(f[5]), 3)))
+    towns.sort(key=lambda t: -t[0])
+    db.executemany("INSERT OR IGNORE INTO places VALUES (?, ?, ?, ?)", (t[1:] for t in towns))
+    db.execute("INSERT INTO meta VALUES ('version', ?)", (str(VERSION),))
     for line in countries_text.splitlines():
         if line.startswith("#") or not line.strip():
             continue
@@ -88,6 +119,48 @@ def Build(folder, postal_zip_bytes=None, countries_text=None):
     db.close()
     os.replace(temp, final)
     return final
+
+
+def Version(path):
+    """Which version of this file built the postal.db at `path` (0 before versions were kept)."""
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+        finally:
+            db.close()
+        return int(row[0]) if row else 0
+    except sqlite3.Error:
+        return 0
+
+
+def RebuildIfOld(path, now=None):
+    """Rebuild postal.db once if an older version of this file made it.
+    Tries at most once a day, and never two at a time. Returns True if it rebuilt."""
+    import time
+
+    if not path or not os.path.exists(path) or Version(path) >= VERSION:
+        return False
+    attempt = path + ".rebuild"
+    now = now or time.time()
+    try:
+        if now - os.path.getmtime(attempt) < 24 * 3600:
+            return False
+    except OSError:
+        pass
+    try:
+        fd = os.open(attempt + ".lock", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    try:
+        with open(attempt, "w") as f:
+            f.write(str(now))
+        built = Build(os.path.dirname(path))
+        os.chmod(built, 0o644)
+        return True
+    finally:
+        os.close(fd)
+        os.remove(attempt + ".lock")
 
 
 def _Download(url):

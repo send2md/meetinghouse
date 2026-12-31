@@ -27,7 +27,10 @@ def _Geo(app_module):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("allCountries.txt", rows)
-    geo.Build(os.path.dirname(app_module.GEO_PATH), buffer.getvalue(), "US\tUSA\t840\tUS\tUnited States\n")
+    towns = io.BytesIO()
+    with zipfile.ZipFile(towns, "w") as archive:
+        archive.writestr("cities1000.txt", "")
+    geo.Build(os.path.dirname(app_module.GEO_PATH), buffer.getvalue(), "US\tUSA\t840\tUS\tUnited States\n", towns.getvalue())
 
 
 def test_splitting_on_the_site(client):

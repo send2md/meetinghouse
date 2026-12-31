@@ -39,6 +39,13 @@ def main():
     import geo
 
     geo_path = os.environ.get("MEETINGHOUSE_GEO", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "postal.db"))
+    try:
+        if geo.RebuildIfOld(geo_path):
+            print("Rebuilt the map's list of postal codes and towns")
+    except Exception as exc:
+        import errors
+
+        errors.Record("rebuilding the map's postal codes and towns", exc=exc)
     closed = tick_runner.RunTick(house, conn, now, tick_runner.SpotFinder(conn, geo.Locator(geo_path)))
     tick_runner.SendRenewalReminders(house, conn, now)
     for topic in closed:
