@@ -541,3 +541,25 @@ def test_on_the_real_site_newcomers_hear_first_that_joining_is_not_open(client, 
     monkeypatch.setenv("MEETINGHOUSE_IDCHECK", "")
     page = test_client.post("/login", data={"username": "friend"}, follow_redirects=True).data.decode()
     assert "isn't open for joining yet" in page and "practice sandbox" in page and 'name="email"' not in page
+
+
+def test_the_sandbox_test_email_goes_only_to_the_error_address_and_says_what_happened(client, monkeypatch):
+    import mailer
+
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_EMAIL", "me@example.org")
+    monkeypatch.setenv("MEETINGHOUSE_MAIL", "")
+    page = test_client.post("/sandbox/test-email", data={"to": "stranger@example.com"}, follow_redirects=True).data.decode()
+    assert "Email is turned off" in page
+    monkeypatch.setitem(app_module._last_test_email, "at", None)
+    monkeypatch.setenv("MEETINGHOUSE_MAIL", "smtp")
+    monkeypatch.setenv("MEETINGHOUSE_SMTP_HOST", "mail.example.org")
+    sent = []
+    monkeypatch.setattr(mailer, "_Deliver", lambda sender, to, subject, body, reply_to=None: sent.append(to))
+    page = test_client.post("/sandbox/test-email", data={"to": "stranger@example.com"}, follow_redirects=True).data.decode()
+    assert sent == ["me@example.org"] and "Sent to the error-report address" in page and "me@example.org" not in page
+    page = test_client.post("/sandbox/test-email", follow_redirects=True).data.decode()
+    assert "wait a minute" in page and len(sent) == 1
+    monkeypatch.delenv("MEETINGHOUSE_SANDBOX")
+    assert test_client.post("/sandbox/test-email").status_code == 404  # not on the real site

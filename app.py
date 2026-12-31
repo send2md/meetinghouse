@@ -629,6 +629,26 @@ def SandboxControls():
     )
 
 
+_last_test_email = {"at": None}
+
+
+@app.route("/sandbox/test-email", methods=["POST"])
+def SandboxTestEmail():
+    """In the practice sandbox only: send one test email to the error-report address
+    (never to an address a visitor types), at most once a minute."""
+    if not _Sandbox():
+        abort(404)
+    now = Now()
+    last = _last_test_email["at"]
+    if last and now - last < dt.timedelta(minutes=1):
+        flash("A test email was just sent. Please wait a minute before sending another.")
+        return redirect(url_for("SandboxControls"))
+    _last_test_email["at"] = now
+    sent, message = mailer.Test(os.environ.get("MEETINGHOUSE_ERROR_EMAIL", "").split(",")[0].strip(), request.host)
+    flash(message)
+    return redirect(url_for("SandboxControls"))
+
+
 @app.route("/sandbox/as/<username>", methods=["POST"])
 def SandboxStepIn(username):
     """In the practice sandbox only: become one of the pretend Members."""

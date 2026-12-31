@@ -14,6 +14,13 @@
   {% endif %}
 </div>
 
+<form class="card" method="post" action="{{ url_for('SandboxTestEmail') }}">
+  <h2>Email</h2>
+  <p>Check that the site can send email: this sends one test email to the error-report address in the config file.
+    If it can't, it says why.</p>
+  <p><button type="submit">Send me a test email</button></p>
+</form>
+
 {% if rebuilding %}
 <div class="card notice"><p><strong>Rebuilding now</strong> (started {{ rebuilding.strftime("%H:%M") }} UTC). Reload this page in a minute to see the new pretend Meeting.</p></div>
 {% endif %}
