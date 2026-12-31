@@ -76,6 +76,13 @@ class Checker:
         print(f"  {mark} {path:<34} {seconds:5.1f}s" + (f"   {problem}" if problem else ""))
         if problem:
             self.failures.append(f"{base}{path}: {problem}")
+            if status == 500 and "sandbox" in base:
+                _, report, _ = self.Fetch(base + "/sandbox/errors")
+                newest = report.split("=" * 70)[0].strip().splitlines()
+                if newest and newest[0] != "No errors recorded.":
+                    print("       The sandbox's newest error report:")
+                    for line in newest[:40]:
+                        print("       | " + line)
         return text if problem is None else ""
 
     def FirstLink(self, text, pattern):

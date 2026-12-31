@@ -65,6 +65,17 @@ def _ShouldEmail(signature, now):
     return True
 
 
+def Recent(count=5):
+    """The newest error reports in the log, newest first (for the sandbox only)."""
+    try:
+        with open(_LogPath()) as f:
+            text = f.read()[-200_000:]
+    except OSError:
+        return []
+    reports = [r.strip() for r in text.split("=" * 70) if r.strip()]
+    return list(reversed(reports))[:count]
+
+
 def Record(where, exc=None, method="", path="", now=None):
     """Write down the error being handled (or `exc`) and email it if it's due.
     Never raises: reporting an error must not cause another."""
