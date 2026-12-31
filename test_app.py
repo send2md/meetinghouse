@@ -421,7 +421,7 @@ def test_a_page_that_fails_is_reported_by_email_and_in_the_log(client, monkeypat
     assert page.status_code == 500 and b"It has been reported" in page.data
     shown = page.data.decode()
     assert "What went wrong: <code>KeyError: &#x27;no-such-thing&#x27;</code>" in shown and "Reference:" in shown
-    assert "Traceback" not in shown  # the full report stays off the real site's pages
+    assert "Traceback" in shown and "Broken" in shown  # the full report, on the real site too
     sent = [m for m in mailer.OUTBOX if m["to"] == "founder@example.org"]
     assert len(sent) == 1 and "KeyError" in sent[0]["subject"]
     assert "GET /words" in sent[0]["body"] and "Broken" in sent[0]["body"]
@@ -485,3 +485,21 @@ def test_the_sandbox_shows_its_newest_errors(client, monkeypatch, tmp_path):
     assert "ValueError: the steward page broke" in page and "Traceback" in page  # in the sandbox, the whole report
     text = test_client.get("/sandbox/errors").data.decode()
     assert "ValueError: the steward page broke" in text and "GET /words" in text
+
+
+def test_error_pages_blank_email_addresses_and_server_folders(client, monkeypatch, tmp_path):
+    import os
+
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_LOG", str(tmp_path / "errors.log"))
+    monkeypatch.setitem(app_module.app.config, "PROPAGATE_EXCEPTIONS", False)
+    home = os.path.expanduser("~")
+
+    def Broken():
+        raise ValueError(f"no member jane.doe@example.org in {home}/meetinghouse/data")
+
+    monkeypatch.setitem(app_module.app.view_functions, "Words", Broken)
+    page = test_client.get("/words").data.decode()
+    assert "jane.doe@example.org" not in page and "(an email address)" in page
+    assert f"{home}/meetinghouse" not in page and "~/meetinghouse/data" in page
+    assert "jane.doe@example.org" in (tmp_path / "errors.log").read_text()  # the log keeps it whole

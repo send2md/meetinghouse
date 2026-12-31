@@ -10,7 +10,8 @@ cause instead of guessed at.
 
 A report holds the time, which site, the page's method and path (never its
 query string, form fields or cookies, so no passwords or codes), and the
-Python traceback. The same error is emailed at most once an hour, and no
+Python traceback. The error page shows the visitor the same report, with
+email addresses blanked and the server's folders shortened (app._ShareableReport). The same error is emailed at most once an hour, and no
 more than MAX_EMAILS_A_DAY emails go out in a day; every one is still logged.
 """
 
