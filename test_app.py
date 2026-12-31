@@ -314,12 +314,14 @@ def test_sandbox_controls_rebuild_a_bigger_pretend_meeting(client, monkeypatch, 
     restart.write_text("")
     os.utime(restart, (1, 1))
     monkeypatch.setenv("MEETINGHOUSE_SANDBOX_RESTART", str(restart))
-    test_client.get("/sandbox/controls")  # the sandbox notes which database file it has open
-    # In the sandbox a rebuild runs as its own process; here it runs at once.
     monkeypatch.setitem(app_module._sandbox_rebuild_runner, "run", sandbox.Rebuild)
     resp = test_client.post(
-        "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}, follow_redirects=True
+        "/sandbox/controls", data={"members": "300", "groups": "8", "conversations": "2", "taking_part": "50"}
     )
+    # Like another copy of the site, started before the rebuild, showing its first page after it:
+    # it must still notice the new database.
+    monkeypatch.setitem(app_module._db_identity, "id", None)
+    resp = test_client.get(resp.headers["Location"])
     assert b"Rebuilding the pretend Meeting" in resp.data
     assert os.stat(restart).st_mtime == 1  # no restart: running copies read the new database themselves
     assert b"300 pretend Members" in resp.data  # this copy noticed the new database and read it

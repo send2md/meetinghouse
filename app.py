@@ -87,7 +87,10 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("MEETINGHOUSE_SECURE_COOKIES") == "1"
 
 LOCK = threading.RLock()  # re-entrant: an ID-check result is applied under it and takes it again
+_OPENED_DB = os.stat(DB_PATH)[1:3] if os.path.exists(DB_PATH) else None  # (inode, device) of the file opened
 conn = persistence.Connect(DB_PATH)
+if _OPENED_DB is None:
+    _OPENED_DB = os.stat(DB_PATH)[1:3]
 house = persistence.LoadHouse(conn)
 persistence.NoteCodeVersion(conn, tick_runner.CodeVersion(), meetinghouse.UtcNow())
 
@@ -243,15 +246,16 @@ def InjectHelpers():
     }
 
 
-_db_identity = {"id": None}
-
-
 def _DbIdentity():
     try:
-        st = os.stat(DB_PATH)
-        return (st.st_ino, st.st_dev)
+        return os.stat(DB_PATH)[1:3]
     except OSError:
         return None
+
+
+# Which database file this copy of the site opened, noted when it opened it,
+# so a sandbox rebuild that swaps the file in later is always noticed.
+_db_identity = {"id": _OPENED_DB}
 
 
 @app.before_request
@@ -261,9 +265,7 @@ def ReloadIfSandboxReplaced():
     if not _Sandbox():
         return
     current = _DbIdentity()
-    if _db_identity["id"] is None:
-        _db_identity["id"] = current
-    elif current is not None and current != _db_identity["id"]:
+    if current is not None and current != _db_identity["id"]:
         with LOCK:
             _db_identity["id"] = current
             conn = persistence.Connect(DB_PATH)
