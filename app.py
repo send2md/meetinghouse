@@ -2858,21 +2858,32 @@ def _ReportPageError(sender, exception, **extra):
 got_request_exception.connect(_ReportPageError, app)
 
 
+def _ShareableReport(report):
+    """An error report fit to show on a public page: email addresses blanked and
+    the server's own folders shortened to "~". The log and email keep it whole."""
+    import re as _re
+
+    text = _re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "(an email address)", report)
+    home = os.path.expanduser("~")
+    if home and home != "/":
+        text = text.replace(home, "~")
+    return text
+
+
 def _ErrorPage(report):
-    """The page a visitor sees when something fails. Everywhere: what went wrong in
-    a line, and a reference to quote. In the sandbox, the whole report too; on the
-    real site that stays in the error log and email, since it shows how the code is laid out."""
+    """The page a visitor sees when something fails: what went wrong in a line, a
+    reference to quote, and the whole report, with email addresses and the
+    server's folders taken out (the log and email keep it whole)."""
     import html as _html
 
     words = "Something went wrong on our side. It has been reported, so it can be fixed. Please try again in a minute."
     detail = ""
     if report:
         detail = (
-            f'<p class="error-summary">What went wrong: <code>{_html.escape(report["summary"])}</code><br>'
+            f'<p class="error-summary">What went wrong: <code>{_html.escape(_ShareableReport(report["summary"]))}</code><br>'
             f'Reference: <code>{_html.escape(report["ref"])}</code></p>'
         )
-        if os.environ.get("MEETINGHOUSE_SANDBOX") == "1":
-            detail += f'<pre class="error-report">{_html.escape(report["report"])}</pre>'
+        detail += f'<pre class="error-report">{_html.escape(_ShareableReport(report["report"]))}</pre>'
     return (
         "<!doctype html><meta charset=\"utf-8\"><title>Something went wrong</title>"
         "<style>body{font-family:system-ui,sans-serif;max-width:52rem;margin:3rem auto;padding:0 1rem;line-height:1.5}"
