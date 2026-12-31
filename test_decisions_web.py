@@ -213,7 +213,7 @@ def test_anyone_can_just_look_around_but_only_members_take_part(client):
     test_client.get("/logout")
 
     front = _Text(test_client.get("/"))
-    assert "meetinghouse-sketch.png" in front and ">OR<" in front and "Just look around?" in front
+    assert "meetinghouse-sketch.png" in front and "Just look around</a>" in front
     look = _Text(test_client.get("/look", follow_redirects=True))
     assert "Paint the hall" in look and "You're looking around without logging in" in look
     assert "New Conversation" not in look

@@ -247,8 +247,10 @@ def test_ranked_choice_and_points_on_the_site(client):
 def test_the_new_pages_and_links(client):
     test_client, app_module = client
     front = _Text(test_client.get("/"))
-    for path in ("/ranked-choice", "/distribute-the-points", "/words"):
-        assert f'href="{path}"' in front
+    assert 'href="/words"' in front  # the Glossary, in the About menu
+    glossary = _Text(test_client.get("/words"))
+    for path in ("/ranked-choice", "/distribute-the-points"):
+        assert f'href="{path}"' in glossary  # linked from the Glossary (and each Vote), not the front page
         assert test_client.get(path).status_code == 200
     words = _Text(test_client.get("/words"))
     names = ("Approval", "Contacter", "Rude", "Seasoning Time", "Threshold", "Voter")

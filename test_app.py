@@ -262,9 +262,9 @@ def test_always_the_welcome_page_never_a_plain_log_in(client):
     test_client, _ = client
     for url in ("/", "/", "/login"):
         page = test_client.get(url).data.decode()
-        assert "Just look around?" in page and "How Meetinghouse works" in page
+        assert "Just look around</a>" in page and "How Meetinghouse works" in page
     page = test_client.post("/login", data={"username": ""}).data.decode()
-    assert "Just look around?" in page
+    assert "Just look around</a>" in page
 
 
 def test_anyone_can_download_the_votes_and_everything(client):
