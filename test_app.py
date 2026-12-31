@@ -382,7 +382,7 @@ def test_the_rules_page_shows_conversations_then_treasury_then_stewards(client):
     test_client, _ = client
     page = test_client.get("/subsection/rules").data.decode()
     assert page.index("No Conversations yet") < page.index("<h3>Treasury</h3>") < page.index("<h3>Stewards</h3>")
-    assert 'class="committee-tabs"' in page and 'href="/subsection/jury"' in page
+    assert 'class="committee-tabs"' not in page  # each Committee's page shows only that Committee
 def test_sandbox_members_can_live_on_six_continents(tmp_path):
     import collections
 

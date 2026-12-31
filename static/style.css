@@ -139,6 +139,7 @@ code { font-family: "Courier New", monospace; font-size: 0.9em; word-break: brea
 .committee-link { display: block; text-decoration: none; color: inherit; }
 .committee-link:hover { border-color: #7a5a2e; }
 .committee-link h2 { margin-top: 0; }
+header.site a.brand { text-decoration: none; }
 .map-key { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.3rem 0; }
 .map-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .map-key i { width: 0.8rem; height: 0.8rem; border-radius: 50%; display: inline-block; }
