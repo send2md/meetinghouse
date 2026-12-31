@@ -2852,19 +2852,39 @@ from flask import got_request_exception  # noqa: E402
 
 
 def _ReportPageError(sender, exception, **extra):
-    errors.Record("page", exc=exception, method=request.method, path=request.path)
+    g.error_report = errors.Record("page", exc=exception, method=request.method, path=request.path)
 
 
 got_request_exception.connect(_ReportPageError, app)
 
 
+def _ErrorPage(report):
+    """The page a visitor sees when something fails. Everywhere: what went wrong in
+    a line, and a reference to quote. In the sandbox, the whole report too; on the
+    real site that stays in the error log and email, since it shows how the code is laid out."""
+    import html as _html
+
+    words = "Something went wrong on our side. It has been reported, so it can be fixed. Please try again in a minute."
+    detail = ""
+    if report:
+        detail = (
+            f'<p class="error-summary">What went wrong: <code>{_html.escape(report["summary"])}</code><br>'
+            f'Reference: <code>{_html.escape(report["ref"])}</code></p>'
+        )
+        if os.environ.get("MEETINGHOUSE_SANDBOX") == "1":
+            detail += f'<pre class="error-report">{_html.escape(report["report"])}</pre>'
+    return (
+        "<!doctype html><meta charset=\"utf-8\"><title>Something went wrong</title>"
+        "<style>body{font-family:system-ui,sans-serif;max-width:52rem;margin:3rem auto;padding:0 1rem;line-height:1.5}"
+        "pre{white-space:pre-wrap;background:#f6f3ee;padding:1rem;border-radius:6px;font-size:.85rem}</style>"
+        f"<h1>Something went wrong</h1><p>{words}</p>{detail}"
+        f'<p><a href="/">Go to Meetinghouse</a></p>'
+    )
+
+
 @app.errorhandler(500)
 def ServerError(error):
-    words = "Something went wrong on our side. It has been reported, so it can be fixed. Please try again in a minute."
-    try:
-        return render_template("message.html", title="Something went wrong", text=words), 500
-    except Exception:  # the page itself may be what's broken
-        return f"<!doctype html><title>Something went wrong</title><h1>Something went wrong</h1><p>{words}</p>", 500
+    return _ErrorPage(g.get("error_report")), 500
 
 
 class _CatchEverything:
@@ -2878,10 +2898,9 @@ class _CatchEverything:
         try:
             return self.wrapped(environ, start_response)
         except Exception as exc:  # noqa: BLE001
-            errors.Record("web server", exc=exc, method=environ.get("REQUEST_METHOD", ""), path=environ.get("PATH_INFO", ""))
+            report = errors.Record("web server", exc=exc, method=environ.get("REQUEST_METHOD", ""), path=environ.get("PATH_INFO", ""))
             start_response("500 Internal Server Error", [("Content-Type", "text/html; charset=utf-8")])
-            return [b"<!doctype html><title>Something went wrong</title><h1>Something went wrong</h1>"
-                    b"<p>It has been reported, so it can be fixed. Please try again in a minute.</p>"]
+            return [_ErrorPage(report).encode("utf-8")]
 
 
 app.wsgi_app = _CatchEverything(app.wsgi_app)

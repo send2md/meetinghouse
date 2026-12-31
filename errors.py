@@ -78,6 +78,7 @@ def Recent(count=5):
 
 def Record(where, exc=None, method="", path="", now=None):
     """Write down the error being handled (or `exc`) and email it if it's due.
+    Returns {"ref", "summary", "report"} for showing on the error page, or None.
     Never raises: reporting an error must not cause another."""
     try:
         now = now or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -88,8 +89,9 @@ def Record(where, exc=None, method="", path="", now=None):
             trace = traceback.format_exc()
             last_line = trace.strip().splitlines()[-1] if trace.strip() else "unknown error"
         page = f"{method} {path}".strip()
+        ref = now.strftime("%Y%m%d-%H%M%S") + "-" + format(abs(hash(trace)) % 4096, "03x")
         report = (
-            f"Time: {now.isoformat()} UTC\nSite: {_Site()}\nWhere: {where}\n"
+            f"Reference: {ref}\nTime: {now.isoformat()} UTC\nSite: {_Site()}\nWhere: {where}\n"
             + (f"Page: {page}\n" if page else "")
             + f"\n{trace}"
         )
@@ -113,5 +115,7 @@ def Record(where, exc=None, method="", path="", now=None):
             )
             for address in to:
                 mailer.Send(address, subject, body)
+        return {"ref": ref, "summary": last_line[:200], "report": report}
     except Exception:  # noqa: BLE001
         log.exception("Could not report an error")
+        return None
