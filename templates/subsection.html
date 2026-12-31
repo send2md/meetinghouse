@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ subsection.value }} Committee — Meetinghouse{% endblock %}
 {% block content %}
+{% if not g.participant %}
+<div class="card notice">
+  <p>You're looking around without logging in. Everyone can see everything here; only Members can comment, Vote or
+    start a Conversation. <a class="button" href="{{ url_for('Dashboard') }}">Log in or join</a></p>
+</div>
+{% endif %}
 <h1>{{ subsection.value }} Committee
   {% if current_participant %}<a class="button" style="float:right" href="{{ url_for('NewTopic', name=subsection.value|lower) }}">New Conversation</a>{% endif %}
 </h1>

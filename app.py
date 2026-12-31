@@ -312,9 +312,7 @@ def Dashboard():
         return render_template("front.html")  # the welcome page, every time
     now = Now()
     return render_template(
-        "dashboard.html",
-        open_by_subsection=_OpenByCommittee(now),
-        now=now,
+        "front.html",
         activated=security.IsActivated(conn, g.participant.id),
         paused=security.IsActivated(conn, g.participant.id) and not g.participant.IsParticipant(now),
         renew_soon=_RenewalDue(g.participant, now),
@@ -328,20 +326,6 @@ def Dashboard():
 @app.route("/welcome")
 def Welcome():
     return redirect(url_for("Dashboard"))
-
-
-def _OpenByCommittee(now):
-    open_by_subsection = {s: [] for s in Subsection}
-    for topic in house.topics.values():
-        if topic.closed:
-            continue
-        counts = house.EffectiveVoteCounts(topic, now) if topic.HasPoll() and not topic.IsBallot() else None
-        open_by_subsection[topic.subsection].append(
-            {"topic": topic, "counts": counts, "age": now - topic.created_at, "contactors": len(house.EffectiveReaders(topic, now))}
-        )
-    for items in open_by_subsection.values():
-        items.sort(key=lambda item: item["topic"].created_at)
-    return open_by_subsection
 
 
 @app.route("/about-the-art")
@@ -389,7 +373,7 @@ def LookAround():
     """"Just look around": everyone can see everything, without logging in."""
     if g.participant is not None:
         return redirect(url_for("Dashboard"))
-    return render_template("dashboard.html", open_by_subsection=_OpenByCommittee(Now()), guest=True)
+    return redirect(url_for("SubsectionView", name="forum"))
 
 
 def _RenewalDue(participant, now):

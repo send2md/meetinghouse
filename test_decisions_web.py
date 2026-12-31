@@ -214,7 +214,7 @@ def test_anyone_can_just_look_around_but_only_members_take_part(client):
 
     front = _Text(test_client.get("/"))
     assert "meetinghouse-sketch.png" in front and ">OR<" in front and "Just look around?" in front
-    look = _Text(test_client.get("/look"))
+    look = _Text(test_client.get("/look", follow_redirects=True))
     assert "Paint the hall" in look and "You're looking around without logging in" in look
     assert "New Conversation" not in look
     page = _Text(test_client.get(f"/topic/{conversation_id}"))
@@ -281,3 +281,13 @@ def test_a_dismissed_member_is_gone_for_the_duration(client, monkeypatch):
     page = _Text(test_client.get(f"/topic/{forum_id}"))
     assert "A word from Jane." not in page  # her old Comments and Votes don't come back
     assert "Jane's reason." not in page
+
+
+def test_the_front_page_never_shows_the_committees_page(client):
+    test_client, app_module = client
+    for logged_in in (False, True):
+        if logged_in:
+            _Setup(test_client, app_module)
+        front = _Text(test_client.get("/"))
+        assert "meetinghouse-sketch.png" in front and "<h1>Committees</h1>" not in front
+        assert ("Meetinghouse User Name" in front) == (not logged_in)  # no login box once logged in

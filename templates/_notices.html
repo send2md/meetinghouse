@@ -1,6 +1,3 @@
-{% extends "base.html" %}
-{% block title %}Meetinghouse{% endblock %}
-{% block content %}
 {% for t in steward_thanks or [] %}
 <div class="card notice">
   <p>{{ steward_thanks_text }}</p>
@@ -16,12 +13,7 @@
     <a href="{{ url_for('StewardVote', election_id=e.id) }}">Take a look</a></p>
 </div>
 {% endfor %}
-{% if guest %}
-<div class="card notice">
-  <p>You're looking around without logging in. Everyone can see everything here; only Members can comment, Vote or
-    start a Conversation. <a class="button" href="{{ url_for('Dashboard') }}">Log in or join</a></p>
-</div>
-{% elif not activated %}
+{% if not activated %}
 <div class="card notice">
   <p><strong>You haven't finished joining.</strong> You can read along; once you've added a passkey and passed
     the ID check you can Vote, comment and start Conversations. <a class="button" href="{{ url_for('Join') }}">Finish joining</a></p>
@@ -41,14 +33,3 @@
     so that only you can log in.</p>
 </div>
 {% endif %}
-<h1>Committees</h1>
-<div class="committee-links">
-{% for subsection, items in open_by_subsection.items() %}
-  <a class="card committee-link" href="{{ url_for('SubsectionView', name=subsection.value|lower) }}">
-    <h2>{{ subsection.value }}</h2>
-    <p>{{ items|length }} open Conversation{{ '' if items|length == 1 else 's' }}</p>
-    {% if items %}<p class="muted">Newest: {{ (items|last).topic.title }}</p>{% endif %}
-  </a>
-{% endfor %}
-</div>
-{% endblock %}
