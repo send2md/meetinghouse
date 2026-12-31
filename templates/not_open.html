@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not open yet — Meetinghouse{% endblock %}
+{% block content %}
+<div class="card notice" style="max-width:520px;margin:2rem auto;">
+  <h1>Meetinghouse isn't open for joining yet</h1>
+  <p>There's no account called <strong>{{ username }}</strong>, and new Members can't join until the ID check is ready.</p>
+  <p>Meanwhile you can <a href="{{ url_for('LookAround') }}">look around</a>, or try everything in the
+    <a href="{{ sandbox_url }}">practice sandbox</a>, where everyone is pretend.</p>
+  <p><a class="button" href="{{ url_for('Dashboard') }}">Back</a></p>
+</div>
+{% endblock %}

@@ -516,3 +516,28 @@ def test_the_sandbox_id_check_says_it_is_checking_and_passes_everyone(client, mo
     page = test_client.get(f"/idcheck/practice/{session_id}").data.decode()
     assert "Checking your ID" in page and "everyone passes" in page
     assert 'value="declined"' not in page  # no choosing to fail in the sandbox
+
+
+def test_a_newcomer_can_join_the_sandbox_and_come_back_with_just_their_name(client, monkeypatch):
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    monkeypatch.setenv("MEETINGHOUSE_IDCHECK", "practice")
+    page = test_client.post("/login", data={"username": "friend"}, follow_redirects=True).data.decode()
+    assert "make up whatever you like" in page
+    page = test_client.post("/register", data={"name": "A Friend", "email": "f@example.org", "town": "Ithaca",
+                                               "zip": "14850", "country": "US", "agree": "1"}, follow_redirects=True).data.decode()
+    assert "skip this in the sandbox" in page and "Start the ID check" in page  # no passkey needed here
+    resp = test_client.post("/join/idcheck", data={"provider": "practice"})
+    assert "/idcheck/practice/" in resp.headers["Location"]
+    test_client.post(resp.headers["Location"], data={"outcome": "approved"})
+    test_client.get("/logout")
+    page = test_client.post("/login", data={"username": "friend"}, follow_redirects=True).data.decode()
+    assert "Welcome, A Friend." in page and "Finish joining" not in page
+
+
+def test_on_the_real_site_newcomers_hear_first_that_joining_is_not_open(client, monkeypatch):
+    test_client, app_module = client
+    monkeypatch.delenv("MEETINGHOUSE_SANDBOX", raising=False)
+    monkeypatch.setenv("MEETINGHOUSE_IDCHECK", "")
+    page = test_client.post("/login", data={"username": "friend"}, follow_redirects=True).data.decode()
+    assert "isn't open for joining yet" in page and "practice sandbox" in page and 'name="email"' not in page

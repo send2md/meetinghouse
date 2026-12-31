@@ -404,6 +404,15 @@ def Login():
         if row is None:
             session["pending_username"] = username
             return redirect(url_for("Register"))
+        if _Sandbox():  # everyone here is pretend: your name is enough to get back in
+            participant = house.participants.get(row["participant_id"])
+            reason = _LoginBlockedReason(participant)
+            if reason:
+                flash(reason)
+                return render_template("front.html")
+            _CompleteLogin(participant, username)
+            flash(f"Welcome, {participant.name}.")
+            return redirect(_SafeNext() or url_for("Dashboard"))
         session["login_username"] = username
         if security.HasPasskeys(conn, row["participant_id"]):
             return redirect(url_for("LoginPasskey"))
@@ -673,6 +682,8 @@ def Register():
     if not username:
         flash("Start from the login page to join.")
         return redirect(url_for("Login"))
+    if not _Providers():  # before an ID-check company is approved, nobody can join: say so first
+        return render_template("not_open.html", username=username)
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
@@ -784,7 +795,7 @@ def JoinIdCheck():
         return guard
     if security.IsActivated(conn, g.participant.id):
         return redirect(url_for("Dashboard"))
-    if not security.HasPasskeys(conn, g.participant.id):
+    if not security.HasPasskeys(conn, g.participant.id) and not _Sandbox():
         flash("Add your passkey first, so only you can log in to the account you're about to verify.")
         return redirect(url_for("Join"))
     if _JoinWaitUntil(g.participant.id, Now()):

@@ -4,7 +4,7 @@
 <h1>Finish joining</h1>
 
 <div class="card">
-  <h3>{% if has_passkey %}✓ {% endif %}Step 2: add a passkey</h3>
+  <h3>{% if has_passkey %}✓ {% endif %}Step 2: add a passkey{% if sandbox and not has_passkey %} (you can skip this in the sandbox){% endif %}</h3>
   {% if has_passkey %}
     <p class="muted">Done. You'll log in with your device's face, fingerprint or PIN unlock.</p>
   {% else %}
@@ -70,7 +70,7 @@
   {% endif %}
   {% if not providers %}
     <p>ID checks aren't available yet, so joining is paused for now. Your account is saved: come back later.</p>
-  {% elif not has_passkey %}
+  {% elif not has_passkey and not sandbox %}
     <p class="muted">Add your passkey first.</p>
   {% else %}
     <p>You'll photograph your ID, take a short live selfie, and show proof of your address. It takes a few minutes.
