@@ -76,6 +76,9 @@ class Checker:
         print(f"  {mark} {path:<34} {seconds:5.1f}s" + (f"   {problem}" if problem else ""))
         if problem:
             self.failures.append(f"{base}{path}: {problem}")
+            summary = re.search(r'What went wrong: <code>(.*?)</code><br>Reference: <code>(.*?)</code>', text or "")
+            if summary:
+                print(f"       What went wrong: {html.unescape(summary.group(1))}  (reference {summary.group(2)})")
             if status == 500 and "sandbox" in base:
                 _, report, _ = self.Fetch(base + "/sandbox/errors")
                 newest = report.split("=" * 70)[0].strip().splitlines()

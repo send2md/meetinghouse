@@ -419,6 +419,9 @@ def test_a_page_that_fails_is_reported_by_email_and_in_the_log(client, monkeypat
     del mailer.OUTBOX[:]
     page = test_client.get("/words?code=123456")
     assert page.status_code == 500 and b"It has been reported" in page.data
+    shown = page.data.decode()
+    assert "What went wrong: <code>KeyError: &#x27;no-such-thing&#x27;</code>" in shown and "Reference:" in shown
+    assert "Traceback" not in shown  # the full report stays off the real site's pages
     sent = [m for m in mailer.OUTBOX if m["to"] == "founder@example.org"]
     assert len(sent) == 1 and "KeyError" in sent[0]["subject"]
     assert "GET /words" in sent[0]["body"] and "Broken" in sent[0]["body"]
@@ -478,6 +481,7 @@ def test_the_sandbox_shows_its_newest_errors(client, monkeypatch, tmp_path):
         raise ValueError("the steward page broke")
 
     monkeypatch.setitem(app_module.app.view_functions, "Words", Broken)
-    assert test_client.get("/words").status_code == 500
+    page = test_client.get("/words").data.decode()
+    assert "ValueError: the steward page broke" in page and "Traceback" in page  # in the sandbox, the whole report
     text = test_client.get("/sandbox/errors").data.decode()
     assert "ValueError: the steward page broke" in text and "GET /words" in text
