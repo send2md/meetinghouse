@@ -8,13 +8,10 @@
 </head>
 <body>
   <header class="site">
-    <span class="brand">🕊 Meetinghouse</span>
+    <a class="brand" href="{{ url_for('Dashboard') }}">🕊 Meetinghouse</a>
     {% set ep = request.endpoint %}
     {% set committee = (request.view_args or {}).get('name') %}
     <nav class="tabs" aria-label="Main menu">
-      {% if current_participant %}
-      <a href="{{ url_for('Dashboard') }}" class="{{ 'active' if ep == 'Dashboard' }}">Dashboard</a>
-      {% endif %}
       <div class="menu">
         <button type="button" class="menu-name {{ 'active' if ep in ('Design', 'AboutTheArt', 'FromTheFounder', 'Words', 'RankedChoicePage', 'DistributePointsPage', 'SandboxControls', 'SandboxTour') }}" aria-expanded="false">About</button>
         <div class="submenu">

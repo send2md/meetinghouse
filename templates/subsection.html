@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ subsection.value }} Committee — Meetinghouse{% endblock %}
 {% block content %}
-<nav class="committee-tabs">
-  {% for c in ("Forum", "Rules", "Jury") %}
-  <a href="{{ url_for('SubsectionView', name=c|lower) }}" class="{{ 'active' if subsection.value == c }}">{{ c }}</a>
-  {% endfor %}
-</nav>
 <h1>{{ subsection.value }} Committee
   {% if current_participant %}<a class="button" style="float:right" href="{{ url_for('NewTopic', name=subsection.value|lower) }}">New Conversation</a>{% endif %}
 </h1>
