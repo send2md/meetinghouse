@@ -3,7 +3,12 @@
 {% block content %}
 <div class="card" style="max-width:520px;margin:2rem auto;">
   <h1>Join Meetinghouse as {{ username }}</h1>
+  {% if sandbox %}
+  <p class="notice">This is the sandbox: everything here is pretend, so make up whatever you like. Use a real town,
+    though, so you show up on the map. To come back later, just type <strong>{{ username }}</strong> on the front page.</p>
+  {% else %}
   <p>Joining takes three steps: these details, a passkey for logging in, and an ID check.</p>
+  {% endif %}
   <form method="post">
     <label>Your whole real name</label>
     <input type="text" name="name" required value="{{ form.get('name', '') }}" autofocus>

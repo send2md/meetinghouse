@@ -404,6 +404,15 @@ def Login():
         if row is None:
             session["pending_username"] = username
             return redirect(url_for("Register"))
+        if _Sandbox():  # everyone here is pretend: your name is enough to get back in
+            participant = house.participants.get(row["participant_id"])
+            reason = _LoginBlockedReason(participant)
+            if reason:
+                flash(reason)
+                return render_template("front.html")
+            _CompleteLogin(participant, username)
+            flash(f"Welcome, {participant.name}.")
+            return redirect(_SafeNext() or url_for("Dashboard"))
         session["login_username"] = username
         if security.HasPasskeys(conn, row["participant_id"]):
             return redirect(url_for("LoginPasskey"))
@@ -620,6 +629,26 @@ def SandboxControls():
     )
 
 
+_last_test_email = {"at": None}
+
+
+@app.route("/sandbox/test-email", methods=["POST"])
+def SandboxTestEmail():
+    """In the practice sandbox only: send one test email to the error-report address
+    (never to an address a visitor types), at most once a minute."""
+    if not _Sandbox():
+        abort(404)
+    now = Now()
+    last = _last_test_email["at"]
+    if last and now - last < dt.timedelta(minutes=1):
+        flash("A test email was just sent. Please wait a minute before sending another.")
+        return redirect(url_for("SandboxControls"))
+    _last_test_email["at"] = now
+    sent, message = mailer.Test(os.environ.get("MEETINGHOUSE_ERROR_EMAIL", "").split(",")[0].strip(), request.host)
+    flash(message)
+    return redirect(url_for("SandboxControls"))
+
+
 @app.route("/sandbox/as/<username>", methods=["POST"])
 def SandboxStepIn(username):
     """In the practice sandbox only: become one of the pretend Members."""
@@ -673,6 +702,8 @@ def Register():
     if not username:
         flash("Start from the login page to join.")
         return redirect(url_for("Login"))
+    if not _Providers():  # before an ID-check company is approved, nobody can join: say so first
+        return render_template("not_open.html", username=username)
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
@@ -784,7 +815,7 @@ def JoinIdCheck():
         return guard
     if security.IsActivated(conn, g.participant.id):
         return redirect(url_for("Dashboard"))
-    if not security.HasPasskeys(conn, g.participant.id):
+    if not security.HasPasskeys(conn, g.participant.id) and not _Sandbox():
         flash("Add your passkey first, so only you can log in to the account you're about to verify.")
         return redirect(url_for("Join"))
     if _JoinWaitUntil(g.participant.id, Now()):

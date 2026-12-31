@@ -2,6 +2,22 @@
 {% block title %}Meetinghouse{% endblock %}
 {% block content %}
 {% if g.participant %}{% include "_notices.html" %}{% endif %}
+<div class="front-sandbox">
+    {% if sandbox and sandbox_members %}
+    <div class="card" >
+      <h2>Try it as a pretend Member</h2>
+      <p><a href="{{ url_for('SandboxTour') }}">Take the tour</a>: a live example of every step, from dividing a group to each kind of Vote.
+        <a href="{{ url_for('MemberMap') }}">See where the pretend Members live on the map</a>.</p>
+      <p class="muted">Pick anyone below to step into their account. Nothing here is real.</p>
+      {% for m in sandbox_members %}
+        <form class="inline" method="post" action="{{ url_for('SandboxStepIn', username=m.username) }}">
+          <button type="submit" class="secondary">{{ m.name }}</button>
+        </form>
+      {% endfor %}
+      <p class="muted"><a href="{{ url_for('SandboxControls') }}">Sandbox controls</a>: choose how many pretend Members and groups there are.</p>
+    </div>
+    {% endif %}
+</div>
 <div class="front">
   <div class="sketch">
     <img src="{{ url_for('static', filename='meetinghouse-sketch.png') }}" alt="A drawing of a meetinghouse, with people gathered inside and the world above them">
@@ -15,6 +31,7 @@
         <label>Meetinghouse User Name</label>
         <input type="text" name="username" required>
         <p><input type="submit" value="Log in"></p>
+        {% if sandbox %}<p class="muted">New here? Type any name you like to make your own pretend account.</p>{% endif %}
       </form>
     </div>
     <div class="or">OR</div>
@@ -26,20 +43,6 @@
     {% if not sandbox %}
     <a class="design-link" href="{{ sandbox_url }}">Practice in the sandbox</a>
     <span class="design-sublinks">A pretend Meetinghouse where everyone is made up, so you can try anything.</span>
-    {% endif %}
-    {% if sandbox and sandbox_members %}
-    <div class="card" style="margin-top:2rem;">
-      <h2>Try it as a pretend Member</h2>
-      <p><a href="{{ url_for('SandboxTour') }}">Take the tour</a>: a live example of every step, from dividing a group to each kind of Vote.
-        <a href="{{ url_for('MemberMap') }}">See where the pretend Members live on the map</a>.</p>
-      <p class="muted">Pick anyone below to step into their account. Nothing here is real.</p>
-      {% for m in sandbox_members %}
-        <form class="inline" method="post" action="{{ url_for('SandboxStepIn', username=m.username) }}">
-          <button type="submit" class="secondary">{{ m.name }}</button>
-        </form>
-      {% endfor %}
-      <p class="muted"><a href="{{ url_for('SandboxControls') }}">Sandbox controls</a>: choose how many pretend Members and groups there are.</p>
-    </div>
     {% endif %}
   </div>
 </div>
