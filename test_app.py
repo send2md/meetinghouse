@@ -503,3 +503,16 @@ def test_error_pages_blank_email_addresses_and_server_folders(client, monkeypatc
     assert "jane.doe@example.org" not in page and "(an email address)" in page
     assert f"{home}/meetinghouse" not in page and "~/meetinghouse/data" in page
     assert "jane.doe@example.org" in (tmp_path / "errors.log").read_text()  # the log keeps it whole
+
+
+def test_the_sandbox_id_check_says_it_is_checking_and_passes_everyone(client, monkeypatch):
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    monkeypatch.setenv("MEETINGHOUSE_IDCHECK", "practice")
+    from testkit import Join
+
+    jane, _ = Join(test_client, app_module, "janedoe", "Jane Doe")
+    session_id = app_module.security.StartIdSession(app_module.conn, jane, "join", "practice", app_module.Now())
+    page = test_client.get(f"/idcheck/practice/{session_id}").data.decode()
+    assert "Checking your ID" in page and "everyone passes" in page
+    assert 'value="declined"' not in page  # no choosing to fail in the sandbox

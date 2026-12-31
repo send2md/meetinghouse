@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Checking your ID — Meetinghouse{% endblock %}
+{% block content %}
+<div class="card notice" style="max-width:520px;margin:2rem auto;">
+  <h1>Checking your ID…</h1>
+  <ol class="idcheck-steps">
+    <li data-step="0">Looking at your ID document</li>
+    <li data-step="1">Taking a live selfie</li>
+    <li data-step="2">Checking you haven't joined before</li>
+  </ol>
+  <p class="muted">This is the sandbox, so nothing is really checked and everyone passes. On the real site an
+    outside company checks your ID here.</p>
+  <form method="post" id="pass">
+    <input type="hidden" name="outcome" value="approved">
+    <noscript><p><button type="submit">Continue</button></p></noscript>
+  </form>
+</div>
+<style>
+  .idcheck-steps li { color: #9a9288; margin: .4rem 0; }
+  .idcheck-steps li.done { color: inherit; }
+  .idcheck-steps li.done::after { content: " ✓"; color: #3a7d44; }
+</style>
+<script>
+  (function () {
+    var steps = document.querySelectorAll(".idcheck-steps li"), i = 0;
+    var timer = setInterval(function () {
+      if (i < steps.length) { steps[i].classList.add("done"); i++; }
+      else { clearInterval(timer); document.getElementById("pass").submit(); }
+    }, 1000);
+  })();
+</script>
+{% endblock %}

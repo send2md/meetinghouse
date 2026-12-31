@@ -919,6 +919,8 @@ def PracticeIdCheck(session_id):
             )
         )
         return redirect(url_for("IdCheckReturn", session_id=session_id))
+    if _Sandbox():
+        return render_template("idcheck_sandbox.html", row=row)  # says it checks, then passes everyone
     return render_template("idcheck_practice.html", row=row)
 
 
