@@ -464,3 +464,20 @@ def test_the_sandbox_tour_links_to_every_step(tmp_path, monkeypatch, client):
     assert len(links) >= 15
     for link in links:
         assert test_client.get(link).status_code == 200, link
+
+
+def test_the_sandbox_shows_its_newest_errors(client, monkeypatch, tmp_path):
+    test_client, app_module = client
+    monkeypatch.setenv("MEETINGHOUSE_ERROR_LOG", str(tmp_path / "errors.log"))
+    assert test_client.get("/sandbox/errors").status_code == 404  # never on the real site
+    monkeypatch.setenv("MEETINGHOUSE_SANDBOX", "1")
+    assert "No errors recorded." in test_client.get("/sandbox/errors").data.decode()
+    monkeypatch.setitem(app_module.app.config, "PROPAGATE_EXCEPTIONS", False)
+
+    def Broken():
+        raise ValueError("the steward page broke")
+
+    monkeypatch.setitem(app_module.app.view_functions, "Words", Broken)
+    assert test_client.get("/words").status_code == 500
+    text = test_client.get("/sandbox/errors").data.decode()
+    assert "ValueError: the steward page broke" in text and "GET /words" in text

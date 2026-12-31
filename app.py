@@ -544,6 +544,18 @@ def _SandboxMembers():
 _sandbox_rebuild_runner = {"run": None}  # tests set this to rebuild in the same process
 
 
+@app.route("/sandbox/errors")
+def SandboxErrors():
+    """In the practice sandbox only: its newest error reports, as plain text, so a
+    problem the site check finds can be read without logging in to the server.
+    (Reports never hold form fields, query strings or cookies; everyone here is pretend.)"""
+    if not _Sandbox():
+        abort(404)
+    reports = errors.Recent(5)
+    text = ("\n\n" + "=" * 70 + "\n\n").join(reports) if reports else "No errors recorded."
+    return text, 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
 @app.route("/sandbox/tour")
 def SandboxTour():
     """In the practice sandbox only: a link to a live example of every step."""
